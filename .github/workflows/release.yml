@@ -1,0 +1,58 @@
+# Publishes a release simultaneously to GitHub Releases (WowUp), Wago Addons,
+# and CurseForge whenever a version tag is pushed (e.g. v0.5.0-beta19 or v1.0.0).
+#
+# Required repository secrets (Settings > Secrets and variables > Actions):
+#   CF_API_TOKEN   - CurseForge API token
+#   WAGO_API_TOKEN - Wago Addons API token
+#   GITHUB_TOKEN   - Provided automatically by GitHub Actions
+#
+# Project IDs live in AoEKing.toc:
+#   ## X-Curse-Project-ID: 1898497
+#   ## X-Wago-ID: QN5B3d6B
+name: Publish AoE King (GitHub, Wago, CurseForge)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to package and publish (e.g. v0.5.0-beta19)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+      GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+
+      - name: Validate tests, version tag, and platform IDs
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 tools/package.py --public --check
+          grep -Fx "## Version: ${RELEASE_TAG#v}" AoEKing.toc
+          grep -Eq '^## X-Curse-Project-ID: [1-9][0-9]*$' AoEKing.toc
+          grep -Eq '^## X-Wago-ID: [A-Za-z0-9]+$' AoEKing.toc
+          sed -i '/^Dev\.lua$/d; /^Probe\.lua$/d' AoEKing.toc
+
+      - name: Package and publish to GitHub Releases, Wago Addons, and CurseForge
+        uses: BigWigsMods/packager@v2
+        with:
+          pandoc: false

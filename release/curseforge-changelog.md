@@ -1,0 +1,47 @@
+# AoE King 0.5.0-beta19
+
+- **Full-size settings window restored (`1048×736`)** with the large Welcome campfire artwork and buttons, while keeping saved window position, optional window scale (`75%`–`110%`, `100%` default), and developer tools hidden until enabled.
+- Includes everything from `0.5.0-beta18` (automatic Spell-ID ranges, clearer first-run notice with "Don't show again", **Copy diagnostic** button / `/aoe diag`, accurate map-pin tracking, privacy/recording cleanup, `DLSS 5` fix, and startup/frame stability).
+
+---
+
+# AoE King 0.5.0-beta18
+
+- **Automatic range by Spell ID.** Totem and area ranges are read dynamically from each spell's tooltip by Spell ID, so Blizzard range updates apply automatically. Fixed wrong Portuguese tooltip numbers for Strength of Earth and Grace of Air Totems (30 yd) and updated Forever fallback values (including Mana Tide Rank 4).
+- **Clearer first-run notice.** Explains that ground circles do not appear in dungeons, raids or battlegrounds (Blizzard hides player positions there) and adds a **"Don't show again"** checkbox.
+- **Copy diagnostic button.** New safe report in the Diagnostics section (or `/aoe diag`) ready for Ctrl+C in bug reports, with version, settings and errors — no character names, player names or coordinates.
+- **More accurate map-pin tracking** across every pin option ("If pin is free" now uses the same accurate camera tracker as "Automatic").
+- **Compact settings window** (`860×620`) that remembers its position, lets you choose window size (`75%`–`110%`), and keeps developer tools tucked away until you enable them.
+- **Stronger privacy & stability.** Automatic recording after login is off for everyone (and old auto-recordings are cleaned up), saved recordings expire after 7 days, `/aoe record clear` clears saved data, and error throttling keeps gameplay smooth if another addon or game change causes an error.
+- **Small fixes:** clearer first-step hint pointing to the Shaman tab, `DLSS 5` typo fixed, and `Totemic Call` + nameplate restoration from beta17 included.
+
+---
+
+# AoE King 0.5.0-beta17
+
+- **Totemic Call.** When you call your totems to you, their circles now move with them and keep their size and timer.
+- **Your nameplate settings come back** when you turn the areas off, log out or finish a fight. Classes without circles no longer have their nameplates changed.
+- Circles hold their place better while you use the mouse wheel, and they come back if the map marker was removed.
+- **Restore defaults** now asks for a second click before it erases your settings. `/aoe reset` asks too.
+- The 2-minute recording after login is now off unless you turn it on in the **Shaman** tab.
+- The cleansing warning never keeps the names of other players.
+- **Much smaller download.** The Welcome campfire pictures are now compressed. The file is about 1.3 MB instead of 5 MB, and the pictures look the same.
+- **Christmas at the campfire.** Until December 31, 2026 the Welcome picture is dressed for Christmas, with the filter off and on, and every tab icon wears a Santa hat. The normal art returns by itself in January.
+- Only the **Shaman** tab opens in this version. The other classes are listed as coming soon.
+- **Ground circles follow the camera in a new way.** The tracking was rebuilt to keep them in place while you turn, tilt, zoom, run and jump, also when a totem is beside you, behind you or off the screen.
+- Fixed: circles no longer slide away while you turn the camera with the right mouse button, run or use the mouse wheel.
+- Circles shake less while you run. They adjust when a wall or a tree pulls the camera in or lets it go, and when your character changes size.
+- Choosing a quest while totems are up no longer hides the circles. The game follows your quest again when the totems are gone.
+- While totems are up, the map marker stays a few yards in front of you. It moves as you turn or run and rests when you stand still.
+- `/aoe record 60` now compares the circles with the game and shows in chat how many pixels they were off. The marker blinks on the minimap while it records.
+- If addon files are missing after a manual copy, the chat now names them.
+- New **10x** strength for the experimental filter, the strongest step. It adds more contrast, deeper shadows, stronger glow and sharpening, and a colored lens fringe at the screen edges.
+- More natural light at every strength: brighter mid tones, softer contrast and a cooler daylight haze. At night, colors are closer to white and less yellow.
+- The tents in the Welcome campfire picture are now plain canvas.
+- New suggestion box on Welcome. Write your idea for the next update and click **Send suggestion**. Copy the ready message and paste it in the comments on this page.
+- When the experimental filter is on, a small **AoE King** window opens with **On/Off**, **2x**, **5x**, **8x** and **10x**. Drag it anywhere.
+- Every circle, radar and profile option is now in the **Shaman** tab. Scroll down to see them all.
+- Brighter tab icons for Welcome and every class.
+- Try **DO NOT CLICK HERE (experimental)** on Welcome. The filter stays on in dungeons. The campfire turns purple and **2x**, **5x**, **8x** and **10x** appear below it, each one stronger. The preset sharpens the image, deepens contrast and shadows and blends daylight, indoor and night grades without lifting the blacks. Click again to switch it off and restore your settings. Available graphics settings and performance vary by client.
+
+Ground circles are experimental. The overlay temporarily uses the map waypoint. Slopes, blocked views and Totemic Projection can affect alignment.

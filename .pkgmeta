@@ -1,0 +1,17 @@
+package-as: AoEKing
+manual-changelog:
+  filename: release/curseforge-changelog.md
+  markup-type: markdown
+
+ignore:
+  - CHANGELOG.md
+  - Dev.lua
+  - Probe.lua
+  - tests
+  - tools
+  - dist
+  - README.md
+  - .github
+  - .gitignore
+  - docs
+  - release

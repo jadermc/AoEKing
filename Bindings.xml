@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="AOEKING_GROUND" header="AOEKING" category="ADDONS">AoEKing_Binding("ground")</Binding>
+	<Binding name="AOEKING_RADAR" category="ADDONS">AoEKing_Binding("radar")</Binding>
+	<Binding name="AOEKING_CONFIG" category="ADDONS">AoEKing_Binding("config")</Binding>
+</Bindings>

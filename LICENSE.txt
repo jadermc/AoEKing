@@ -1,0 +1,9 @@
+AoE King – World of Warcraft: Forever addon
+Copyright (c) 2026 AoE King. All rights reserved.
+
+This addon is free to download and use from its official CurseForge, Wago Addons, and GitHub Releases pages.
+You may not copy, modify, redistribute, re-upload or sell this addon or any
+part of it (code, textures, texts) without written permission of the author.
+
+World of Warcraft is a trademark of Blizzard Entertainment, Inc. This addon is
+not affiliated with or endorsed by Blizzard Entertainment.
