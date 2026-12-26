@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local L = ns.L
 
 ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
-    or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "0.5.0-beta18"
+    or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "1.0.0"
 
 function ns.Notify(msg)
     print("|cff66ccffAoE King|r: " .. msg)

@@ -1,5 +1,13 @@
 # AoE King – Changelog
 
+## 1.0.0 - 2026-12-26
+
+- **First stable 1.0.0 release for WoW Forever (`1.60.1`, Interface `16001`)!** Shaman ground circles, cleansing advisor, top-down radar, 6 languages, 3 themes, and the experimental purple campfire visual filter are ready. **More class updates are coming soon** in upcoming updates.
+- **Removed `(beta experimental)` labels** from the Shaman totem circles and cleansing totems warning titles across all 6 languages (`enUS`, `deDE`, `esES`/`esMX`, `frFR`, `ptBR`, `ruRU`).
+- **One-time instance chat notice:** entering a dungeon, raid, battleground, or arena now shows a short localized notice once in chat explaining that ground circles are hidden because Blizzard hides player positions in instances (resets when returning to the open world; never spams).
+- **Updated `/aoe` help & metadata:** added `/aoe diag` to the in-game `/aoe` help output in all 6 languages, updated fallback version in `Core.lua` to `1.0.0`, added `## X-License: All Rights Reserved` to `AoEKing.toc`, and updated `LICENSE.txt` and `README.txt`.
+- Includes all improvements through `0.5.0-beta20`: definitive non-Christmas campfire artwork and clean class icons (~0.75 MB lightweight package), dynamic Spell-ID ranges with `ptBR` fix, `Totemic Call` support, full-size `1048×736` window with saved position & scale, `/aoe diag` zero-PII diagnostic popup, and automatic recording disabled by default with 7-day expiry.
+
 ## 0.5.0-beta20 - 2026-12-25
 
 - Switched to the definitive non-Christmas Welcome campfire artwork (`Media/campfire.jpg`, `Media/campfire-lit.jpg`, optimized 1024×512 progressive JPEG) and clean class/Welcome tab icons (`Media/icon-*.tga`, no Santa hats).

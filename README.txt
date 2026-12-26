@@ -4,8 +4,10 @@ AoE King for WoW Forever
 Created by Muumuuhummuh Bonebreaker.
 
 You can see the estimated reach of your Shaman totems on the ground. The
-drawing is private to your screen. The overlay is experimental and for
-open-world use only. Circles are disabled inside instances.
+drawing is private to your screen and works in the open world only; ground
+circles hide automatically inside dungeons, raids, battlegrounds and arenas
+(Blizzard blocks player positions there). Shaman is ready in 1.0.0, with more
+class updates coming soon.
 
 Getting started
 ---------------
@@ -44,12 +46,13 @@ combat or at the next login. Wait for the restore before removing the addon.
 What to expect
 --------------
 
-The addon uses the spell description when it gives a radius, then a learned
-buff distance or the built-in value. The game may hide helpful information
-in combat and in instances. Circles disappear without position data. They
-can drift on slopes, for a moment when a wall pulls the camera in, or after
-moving a totem with Totemic Projection. Only the Shaman tab opens in this
-version. The other classes are listed as coming soon.
+The addon reads each spell's radius from the game's tooltip by Spell ID, then
+falls back to a learned buff distance or the built-in value. The game may hide
+helpful information in combat and in instances. Circles disappear without
+position data (with a short one-time chat notice when you enter an instance).
+They can drift on slopes, for a moment when a wall pulls the camera in, or
+after moving a totem with Totemic Projection. Shaman is ready in 1.0.0, and
+upcoming updates will add more classes to this same addon.
 
 While your totems are up, ground areas use the map waypoint a few yards in
 front of you. The pin moves as you turn or run. When you stand still, the
@@ -80,10 +83,12 @@ Player names and the game's own tooltips stay in the game language.
   /aoe unlock              Allow the radar to move. Use /aoe lock to finish.
   /aoe export              Open profile tools. /aoe import opens them too.
   /aoe status              Show local diagnostics.
-  /aoe record 60           Record one minute. Use /aoe record stop to finish early.
+  /aoe diag                Open a privacy-safe diagnostic report (Ctrl+C).
+  /aoe record 60           Record one minute. Use /aoe record stop to finish early,
+                           or /aoe record clear to delete saved recordings.
                            The pin blinks while recording. The chat then shows how
                            far the circles were off, in pixels.
 
 A /reload or logout writes local diagnostics to the game's SavedVariables.
-Recordings may contain names and coordinates. Keep raw files private.
-No data is sent to the group. See LICENSE.txt for licensing information.
+Automatic recording is off by default and other players' names are never saved.
+Keep raw recordings private. No data is sent to the group. See LICENSE.txt.

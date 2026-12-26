@@ -673,7 +673,7 @@ test("settings: the master switch and its status line", function()
     eq(ns.Config._status._text, "Off")
 end)
 
-test("0.4.30 Shaman tab: circle switch (beta experimental), element names under the colors, no sizes by hand", function()
+test("0.4.30 Shaman tab: circle switch, element names under the colors, no sizes by hand", function()
     setup()
     SlashCmdList.AOEKING("config")
     local C = ns.Config
@@ -681,9 +681,9 @@ test("0.4.30 Shaman tab: circle switch (beta experimental), element names under 
     truthy(C._master and C._master:IsShown(), "circle switch on the Shaman tab")
     local caption
     for _, f in ipairs(M.frames) do
-        if f._type == "FontString" and f._text and f._text:find("beta experimental", 1, true) and f._text:find("AoE circle", 1, true) then caption = f._text end
+        if f._type == "FontString" and f._text and f._text:find("AoE circle", 1, true) then caption = f._text end
     end
-    eq(caption, "AoE circle around the totems (beta experimental)")
+    eq(caption, "AoE circle around the totems")
     C._master:Click()
     eq(ns.db.ground.enabled, false, "the switch turns the circles off")
     for e = 1, 4 do eq(C._elementSwatches[e].name._text, ({ "Fire", "Earth", "Water", "Air" })[e]) end

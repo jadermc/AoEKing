@@ -2,7 +2,8 @@
 ## Title: AoE King
 ## Notes: Paints the estimated reach of your area abilities on the ground (only on your screen), class by class. Made for WoW: Forever.
 ## Author: Muumuuhummuh Bonebreaker
-## Version: 0.5.0-beta20
+## Version: 1.0.0
+## X-License: All Rights Reserved
 ## X-Curse-Project-ID: 1898497
 ## X-Wago-ID: QN5B3d6B
 ## SavedVariables: AoEKingDB

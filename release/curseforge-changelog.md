@@ -1,3 +1,21 @@
+# AoE King 1.0.0
+
+**First stable 1.0.0 release for WoW Forever (1.60.1)!** Shaman is ready today, and **more class updates are coming soon** in upcoming updates.
+
+- **Ready for Release:** Removed `(beta experimental)` labels from the Shaman totem circles and cleansing totems warning across all 6 languages (`enUS`, `ptBR`, `esES`/`esMX`, `deDE`, `frFR`, `ruRU`).
+- **Clear instance notice in chat:** When you enter a dungeon, raid, battleground, or arena with ground circles enabled, AoE King now shows a short one-time chat message explaining that your position is hidden there by Blizzard (no spam, resets back in the open world).
+- **In-game help updated:** `/aoe` now lists `/aoe diag` (privacy-safe diagnostic report) in all 6 languages.
+- **Everything from our beta cycle included:**
+  - Definitive campfire artwork and clean class icons (~0.75 MB download).
+  - Automatic Spell-ID range detection across all 6 languages (including the `ptBR` fix for Strength of Earth and Grace of Air Totems).
+  - Full-size settings window (`1048×736`) with saved position, `75%`–`110%` scale, 3 themes, and 6 languages.
+  - Accurate camera & map-pin tracking, `Totemic Call` support, and clean nameplate/pin restoration.
+  - Privacy first: automatic recording is off by default (with automatic cleanup of old recordings from earlier betas), 7-day expiry, `/aoe record clear`, and zero other players' names saved.
+
+*Ground circles work in the open world only (Blizzard blocks positions in instances). More classes are on the way soon!*
+
+---
+
 # AoE King 0.5.0-beta20
 
 - **Definitive non-Christmas artwork & class icons:** Replaced the seasonal Christmas campfire pictures and Santa-hat sidebar icons with the definitive Welcome campfire artwork (filter off and on) and clean Welcome/class tab icons.

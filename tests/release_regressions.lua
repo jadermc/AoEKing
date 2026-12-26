@@ -393,4 +393,69 @@ return function(test, setup, M, current, cast, eq, truthy, near)
         truthy(pop:IsShown(), "/aoe diag opens popup")
         pop.close:Click()
     end)
+
+    -- 1.0.0 release polish: clean non-beta titles across all 6 locales, /aoe diag in help, and one-time instance chat notice
+    test("release 1.0.0: no beta labels in Shaman/Advisor titles, /aoe diag in help, and one-time instance notice", function()
+        setup()
+        local ns = current()
+        for code, t in pairs(ns.LOCALES) do
+            local s = (t.SHAMAN_CIRCLE or ""):lower()
+            local a = (t.ADVISOR_TITLE or ""):lower()
+            truthy(not s:find("beta", 1, true) and not s:find("bêta", 1, true) and not s:find("бета", 1, true), code .. " SHAMAN_CIRCLE has no beta")
+            truthy(not a:find("beta", 1, true) and not a:find("bêta", 1, true) and not a:find("бета", 1, true), code .. " ADVISOR_TITLE has no beta")
+            local hasDiag = false
+            for _, line in ipairs(t.HELP or {}) do
+                if line:find("/aoe diag", 1, true) then hasDiag = true break end
+            end
+            truthy(hasDiag, code .. " HELP lists /aoe diag")
+        end
+
+        -- Entering an instance notifies once (no spam across frames), then resets back in the open world
+        M.positions.player = { 0, 0, 1 }
+        M.instance, M.instanceType = false, nil
+        M.Update(AoEKingGround, 0.05)
+        M.printed = {}
+
+        M.instance, M.instanceType = true, "party"
+        M.positions.player = nil
+        M.Update(AoEKingGround, 0.05)
+        M.Update(AoEKingGround, 0.05)
+        M.Update(AoEKingGround, 0.05)
+        local hits = 0
+        for _, line in ipairs(M.printed) do
+            if line:find(ns.L.NO_POSITION_SHORT, 1, true) then hits = hits + 1 end
+        end
+        eq(hits, 1, "instance notice shown once, never spammed")
+
+        -- Returning to open world resets the one-time guard for the next instance entry
+        M.instance, M.instanceType = false, nil
+        M.positions.player = { 0, 0, 1 }
+        M.Update(AoEKingGround, 0.05)
+        M.printed = {}
+        M.instance, M.instanceType = true, "raid"
+        M.positions.player = nil
+        M.Update(AoEKingGround, 0.05)
+        hits = 0
+        for _, line in ipairs(M.printed) do
+            if line:find(ns.L.NO_POSITION_SHORT, 1, true) then hits = hits + 1 end
+        end
+        eq(hits, 1, "instance notice shown again on a new instance entry")
+
+        -- Non-open class with others/enemies off stays silent in instances
+        M.instance, M.instanceType = false, nil
+        M.positions.player = { 0, 0, 1 }
+        M.Update(AoEKingGround, 0.05)
+        local origClass = _G.UnitClass
+        _G.UnitClass = function() return "Warrior", "WARRIOR", 1 end
+        M.printed = {}
+        M.instance, M.instanceType = true, "party"
+        M.positions.player = nil
+        M.Update(AoEKingGround, 0.05)
+        _G.UnitClass = origClass
+        hits = 0
+        for _, line in ipairs(M.printed) do
+            if line:find(ns.L.NO_POSITION_SHORT, 1, true) then hits = hits + 1 end
+        end
+        eq(hits, 0, "coming-soon class does not receive Shaman circle instance notice")
+    end)
 end

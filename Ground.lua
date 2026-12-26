@@ -423,14 +423,20 @@ local function originals()
 end
 
 -- Circles exist only for the open classes, or for other players' totems when that is turned on.
-function G.WantsPlates()
-    local c = ns.db.ground
-    if not (c.enabled and c.autoPlates) then return false end
+function G.HasCircles()
+    local c = ns.db and ns.db.ground
+    if not (c and c.enabled) then return false end
     if c.others or c.enemies then return true end
     local ok, _, class = pcall(UnitClass, "player")
     if not ok or class == nil or ns.Tracker.IsSecret(class) then return true end
     for _, file in ipairs(ns.Config.CLASS_OPEN) do if file == class then return true end end
     return false
+end
+
+function G.WantsPlates()
+    local c = ns.db.ground
+    if not (c.enabled and c.autoPlates) then return false end
+    return G.HasCircles()
 end
 
 -- keep: at logout the values go back but stay on record, in case the next session ends in a crash.
@@ -1520,8 +1526,13 @@ update = function()
         if ns.Track and ns.Track.state.placed then ns.Track.Reset() ns.Camera.Reset() end
         -- no position (instances): the marker is no use, and its pin must not stay on the map (0.4.31)
         if ns.Nav and (ns.Nav.state.ours or ns.Nav.state.saved) then ns.Nav.Release("noPosition") end
+        if IsInInstance and IsInInstance() and not G._notifiedNoPos and G.HasCircles() then
+            G._notifiedNoPos = true
+            ns.Notify(ns.L.NO_POSITION_SHORT)
+        end
         return
     end
+    G._notifiedNoPos = false
     local base = G.BaseCamera()
     local uiScale = UIParent:GetEffectiveScale()
     local height = UIParent:GetHeight()
