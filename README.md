@@ -1,6 +1,6 @@
 # AoE King — World of Warcraft: Forever
 
-![AoE King campfire banner](https://media.forgecdn.net/attachments/2474/474/cover-welcome-xmas-png.png)
+![AoE King: Welcome, travelers, join me by my campfire](docs/images/cover-welcome.jpg)
 
 *Welcome, travelers, join me by my campfire.*
 
@@ -45,9 +45,19 @@ AoE King is published simultaneously to all three official channels on every rel
 
 ## Screenshots
 
-| Fire Totem ground circle | Purple campfire experimental filter |
+| Fire Totem ground circle (red desert) | Earth Totem ground circle (open grass) |
 |---|---|
-| ![Fire Totem ground circle](https://media.forgecdn.net/attachments/2474/616/screenshot-fire-totem-jpg.jpg) | ![Purple campfire experimental filter](https://media.forgecdn.net/attachments/2474/480/cover-welcome-lit-xmas-png.png) |
+| ![Fire Totem ground circle](https://media.forgecdn.net/attachments/2474/616/screenshot-fire-totem-jpg.jpg) | ![Earth Totem ground circle](https://media.forgecdn.net/attachments/2474/617/screenshot-earth-totem-jpg.jpg) |
+
+*Artistic edits of real in-game footage: interface removed and scenery retouched. In-game look may differ.*
+
+---
+
+## DO NOT CLICK HERE (The Purple Campfire)
+
+Click **DO NOT CLICK HERE (experimental)** on the Welcome tab out of combat (open world or dungeons) and the purple campfire roars up with **2x**, **5x**, **8x**, and **10x** visual presets built from your game's own graphics settings. Click again to switch it off and restore your previous CVars cleanly.
+
+![The Welcome page with the experimental filter on: the purple campfire roars up](docs/images/cover-welcome-lit.jpg)
 
 ---
 

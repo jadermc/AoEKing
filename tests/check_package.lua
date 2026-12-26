@@ -62,7 +62,11 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
     assert(AoEKingDB.noticeAccepted and not notice:IsShown())
     assert(ns.db.ground.autoRecord == false, "autoRecord must be off by default")
     assert(ns.L.CINEMA_HINT:find("DLSS 5", 1, true) and not ns.L.CINEMA_HINT:find("DLLS 5", 1, true), locale .. ": DLSS 5")
-    for _, name in ipairs({"campfire", "campfire-lit", "campfire-xmas", "campfire-lit-xmas"}) do
+    for _, name in ipairs({"campfire-xmas", "campfire-lit-xmas"}) do
+        assert(not io.open("Media/" .. name .. ".jpg", "rb"), name .. ": Christmas jpg is back")
+        assert(not io.open("Media/" .. name .. ".tga", "rb"), name .. ": Christmas tga is back")
+    end
+    for _, name in ipairs({"campfire", "campfire-lit"}) do
         assert(not io.open("Media/" .. name .. ".tga", "rb"), name .. ": the big TGA is back")
         local art = assert(io.open("Media/" .. name .. ".jpg", "rb"), name)
         local data = art:read("*a")
@@ -91,8 +95,8 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
         assert(art:seek("end") == 18 + w*h*bpp/8)
         art:close()
     end
-    for _, name in ipairs({"welcome", "shaman", "mage", "hunter", "warrior", "paladin", "rogue", "priest", "warlock", "druid"}) do for _, season in ipairs({"", "-xmas"}) do
-        name = name:gsub("%-xmas$", "") .. season
+    for _, name in ipairs({"welcome", "shaman", "mage", "hunter", "warrior", "paladin", "rogue", "priest", "warlock", "druid"}) do
+        assert(not io.open("Media/icon-" .. name .. "-xmas.tga", "rb"), name .. ": Christmas icon is back")
         local art = assert(io.open("Media/icon-" .. name .. ".tga", "rb"), name)
         local header = art:read(18)
         assert(header:byte(3) == 2 and header:byte(17) == 32, name)
@@ -101,7 +105,7 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
         local sz = art:seek("end")
         assert(sz == 18 + 64*64*4 or sz == 18 + 64*64*4 + 26, name)
         art:close()
-    end end
+    end
     for _, spec in ipairs({
         { "arrow", 64, 64 }, { "border", 256, 256 }, { "disc", 256, 256 },
         { "dot", 32, 32 }, { "gear", 32, 32 }, { "mask", 256, 256 }, { "ring", 512, 512 },

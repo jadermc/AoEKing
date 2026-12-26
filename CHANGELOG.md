@@ -1,5 +1,11 @@
 # AoE King – Changelog
 
+## 0.5.0-beta20 - 2026-12-25
+
+- Switched to the definitive non-Christmas Welcome campfire artwork (`Media/campfire.jpg`, `Media/campfire-lit.jpg`, optimized 1024×512 progressive JPEG) and clean class/Welcome tab icons (`Media/icon-*.tga`, no Santa hats).
+- Removed all 12 seasonal Christmas media files (`Media/campfire*-xmas.jpg`, `Media/icon-*-xmas.tga`) and disabled seasonal switching in `Config.lua`, reducing the packaged download size significantly.
+- Updated `tests/check_package.lua` and `tests/run_tests.lua` to enforce the absence of `-xmas` assets and verify definitive art and icons on every date.
+
 ## 0.5.0-beta19 - 2026-12-25 (local field test, not uploaded)
 
 - Restored the full-size settings window (`1048×736`, `216` sidebar, full Welcome campfire art `736×414` and large filter button `576×88`) per owner preference, keeping saved screen position across sessions, optional window scale (`75%`/`85%`/`100%`/`110%`, defaulting to `100%`), hidden developer tools, and all beta18 improvements.

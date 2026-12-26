@@ -1,3 +1,10 @@
+# AoE King 0.5.0-beta20
+
+- **Definitive non-Christmas artwork & class icons:** Replaced the seasonal Christmas campfire pictures and Santa-hat sidebar icons with the definitive Welcome campfire artwork (filter off and on) and clean Welcome/class tab icons.
+- **Even lighter download:** Removed all seasonal `-xmas` textures from the package (cutting the ZIP size down from ~1.28 MB to ~0.75 MB).
+
+---
+
 # AoE King 0.5.0-beta19
 
 - **Full-size settings window restored (`1048×736`)** with the large Welcome campfire artwork and buttons, while keeping saved window position, optional window scale (`75%`–`110%`, `100%` default), and developer tools hidden until enabled.
@@ -26,7 +33,6 @@
 - The 2-minute recording after login is now off unless you turn it on in the **Shaman** tab.
 - The cleansing warning never keeps the names of other players.
 - **Much smaller download.** The Welcome campfire pictures are now compressed. The file is about 1.3 MB instead of 5 MB, and the pictures look the same.
-- **Christmas at the campfire.** Until December 31, 2026 the Welcome picture is dressed for Christmas, with the filter off and on, and every tab icon wears a Santa hat. The normal art returns by itself in January.
 - Only the **Shaman** tab opens in this version. The other classes are listed as coming soon.
 - **Ground circles follow the camera in a new way.** The tracking was rebuilt to keep them in place while you turn, tilt, zoom, run and jump, also when a totem is beside you, behind you or off the screen.
 - Fixed: circles no longer slide away while you turn the camera with the right mouse button, run or use the mouse wheel.

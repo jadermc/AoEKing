@@ -534,15 +534,9 @@ local function className(file)
 end
 C.ClassName = className
 
--- beta10: the Christmas pictures and tab icons (Media/*-xmas.*) show until the last day of 2026 on
--- the computer's clock; from January 1, 2027 the normal ones come back by themselves.
-C.FESTIVE_UNTIL = 20261231
+-- beta20: definitive non-Christmas Welcome art and tab icons (seasonal Christmas art removed).
 function C.Festive()
-    local day = date and tonumber(date("%Y%m%d"))
-    return day ~= nil and day <= C.FESTIVE_UNTIL
-end
-local function seasonal(name)
-    return MEDIA .. name .. (C.Festive() and "-xmas" or "")
+    return false
 end
 
 -- opt: { class = "SHAMAN" } for a class tab, { soon = true } for a grayed "coming soon" one
@@ -573,11 +567,10 @@ local function navButton(parent, key, caption, icon, y, opt)
     end
     function b.update()
         local r, g, bl = color("active")
-        b.icon:SetTexture(seasonal("icon-" .. icon))
+        b.icon:SetTexture(MEDIA .. "icon-" .. icon)
         if b.soon then
-            -- grayed, except at Christmas: dimmed only, so the red hats keep their color
-            b.icon:SetDesaturated(not C.Festive())
-            b.icon:SetAlpha(C.Festive() and 0.65 or 0.5)
+            b.icon:SetDesaturated(true)
+            b.icon:SetAlpha(0.5)
             b.bg:SetColorTexture(r, g, bl, 0)
             b.text.role = "dim"
             b.text:SetTextColor(color("dim"))
@@ -743,8 +736,8 @@ local function buildWelcome(page)
             lb.text:SetTextColor(color(lb.text.role))
         end
         local waiting = not enabled and AoEKingDB and AoEKingDB.cinemaRestore
-        -- beta16: the campfires are JPG (92% of the download before); the game needs the extension in the path
-        art:SetTexture(seasonal(enabled and "campfire-lit" or "campfire") .. ".jpg")
+        -- beta16/beta20: definitive Welcome campfire art (1024x512 JPG; game needs the extension in the path)
+        art:SetTexture(MEDIA .. (enabled and "campfire-lit" or "campfire") .. ".jpg")
         local r, g, blue = color("active")
         if enabled then r, g, blue = 0.25, 0.08, 0.34 end
         local lift = b.hover and 0.055 or 0

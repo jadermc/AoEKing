@@ -594,28 +594,23 @@ test("settings beta10: only the Shaman tab opens, every other class is listed 'c
     eq(#ns.log, 0, table.concat(ns.log, " | "))
 end)
 
-test("settings beta10: Christmas pictures and icons until December 31, 2026, then the normal ones", function()
-    for _, day in ipairs({ { "20261223", "-xmas" }, { "20261231", "-xmas" }, { "20270101", "" }, { "20271225", "" } }) do
-        M.today = day[1]
+test("settings beta20: definitive non-Christmas pictures and icons on every date", function()
+    for _, day in ipairs({ "20261223", "20261225", "20261231", "20270101", "20271225" }) do
+        M.today = day
         setup()
         SlashCmdList.AOEKING("config")
         local C, media = ns.Config, "Interface\\AddOns\\AoEKing\\Media\\"
-        eq(C._pages.welcome.art._texture, media .. "campfire" .. day[2] .. ".jpg", day[1])
+        eq(C.Festive(), false, day)
+        eq(C._pages.welcome.art._texture, media .. "campfire.jpg", day)
         C._cinema:Click()
-        eq(C._pages.welcome.art._texture, media .. "campfire-lit" .. day[2] .. ".jpg", day[1])
+        eq(C._pages.welcome.art._texture, media .. "campfire-lit.jpg", day)
         C._cinema:Click()
         for _, key in ipairs({ "welcome", "shaman", "mage", "hunter", "warrior", "paladin", "rogue", "priest", "warlock", "druid" }) do
-            eq(C._nav[key].icon._texture, media .. "icon-" .. key .. day[2], day[1])
+            eq(C._nav[key].icon._texture, media .. "icon-" .. key, day)
         end
+        eq(C._nav.mage.icon._calls.SetDesaturated[1], true, day)
         eq(#ns.log, 0, table.concat(ns.log, " | "))
     end
-    -- the window built in December changes when it opens in January
-    M.today = "20261231"
-    setup()
-    ns.Config.Open()
-    M.today = "20270101"
-    ns.Config.Open()
-    truthy(ns.Config._pages.welcome.art._texture:match("campfire%.jpg$") and ns.Config._nav.mage.icon._texture:match("icon%-mage$"))
     M.today = nil
 end)
 
