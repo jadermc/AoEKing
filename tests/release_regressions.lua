@@ -131,7 +131,7 @@ return function(test, setup, M, current, cast, eq, truthy, near)
         }
         setup({ db = oldDB })
         local ns = current()
-        eq(AoEKingDB.version, 12)
+        eq(AoEKingDB.version, 13)
         eq(ns.db.ground.autoRecord, false, "autoRecord disabled by v12")
         eq(ns.db.ground.navAnchor, "fixed", "always migrated to fixed by v12")
         eq(AoEKingDB.diag, nil, "old auto-recording deleted by v12")

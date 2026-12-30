@@ -272,19 +272,23 @@ return function(test, setup, M, current, eq, truthy, near)
         eq(C._creditBadge, nil)
     end)
 
-    test("beta6: every tab uses its own drawn icon in its own colors", function()
+    test("beta6: class icons keep their own colors and Misc uses the game's bomb icon", function()
         local ns = setup()
         ns.Config.Open("welcome")
         local count = 0
         for key, b in pairs(ns.Config._nav) do
             count = count + 1
-            truthy(b.icon._texture:match("\\Media\\icon%-" .. key .. "$"), key)
-            local art = io.open("Media/icon-" .. key .. ".tga", "rb")
-            truthy(art, key) art:close()
+            if key == "misc" then
+                eq(b.icon._texture, "Interface\\Icons\\INV_Misc_Bomb_06")
+            else
+                truthy(b.icon._texture:match("\\Media\\icon%-" .. key .. "$"), key)
+                local art = io.open("Media/icon-" .. key .. ".tga", "rb")
+                truthy(art, key) art:close()
+            end
             local c = b.icon._color
             if c and not b.soon then truthy(c[1] == c[2] and c[2] == c[3], key .. " is not tinted") end
         end
-        eq(count, 10)
+        eq(count, 11)
     end)
 
     test("beta6: Welcome turns a suggestion into a ready message to copy", function()

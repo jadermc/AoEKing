@@ -221,14 +221,21 @@ function M.Install()
     end
     M.mouselook = false
     G.IsMouselooking = function() return M.mouselook end
-    G.hooksecurefunc = function(name, fn)
-        local orig = G[name]
+    G.hooksecurefunc = function(where, name, fn)
+        if type(where) == "string" then where, name, fn = G, where, name end
+        local orig = where[name]
         if type(orig) ~= "function" then error("hooksecurefunc: no function " .. tostring(name)) end
-        G[name] = function(...)
+        where[name] = function(...)
             orig(...)
             fn(...)
         end
     end
+    -- the action bars: M.actions[slot] = { kind, id, sub }, M.macros[index] = the spell it casts
+    M.actions, M.macros = {}, {}
+    G.UseAction = function() end
+    G.CastSpellByName, G.CastSpellByID, G.CastSpell = function() end, function() end, function() end
+    G.GetActionInfo = function(slot) local a = M.actions[slot] if a then return a[1], a[2], a[3] end end
+    G.GetMacroSpell = function(index) return M.macros[index] end
     -- like Forever: SaveView(n) writes the current camera into cameraPitch/Yaw/Distance<A..E>
     G.SaveView = function(i)
         local L = string.char(64 + i)

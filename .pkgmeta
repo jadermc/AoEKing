@@ -4,6 +4,7 @@ manual-changelog:
   markup-type: markdown
 
 ignore:
+  - Media/disc.tga
   - CHANGELOG.md
   - Dev.lua
   - Probe.lua

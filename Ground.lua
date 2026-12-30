@@ -6,8 +6,7 @@
 --  * The game places the totem's nameplate at the totem's 3D point. With that screen
 --    position, the distance to the totem (UnitPosition) and the camera zoom (GetCameraZoom), the addon
 --    works out the camera yaw and tilt and projects the ground circle in perspective.
---    The texture (disc + outline) is warped with Texture:SetVertexOffset,
---    in a grid of pieces, to follow the perspective.
+--    Thin line segments follow the projected circumference. Nameplates can carry a hollow ring.
 --  * It is UI drawing over the world: it lives on YOUR screen; every group member has their own.
 --  * Game limits: in dungeons and raids your position and friendly nameplates are protected.
 --  * On Forever the game refuses to MEASURE nameplates ("Can't measure restricted regions" from
@@ -19,12 +18,12 @@ local G = {}
 ns.Ground = G
 
 local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
-local GRID = 4 -- pieces per side (4x4 = 16 textures per area)
 local rad, sin, cos, tan, sqrt, abs = math.rad, math.sin, math.cos, math.tan, math.sqrt, math.abs
 
 local layer
 local plates = {}      -- [unit] = { kind = "mine"|"other"|"enemy", e, key, radius, icon }
-local drawings = {}    -- [area id] = { fillTexture = {16}, outline = {16}, icon, text }
+local roster           -- party sample shared by all totems
+local drawings = {}    -- [area id] = { lines, ring, icon, text }
 local cam = { yaw = nil, pitch = nil, ok = false } -- current camera estimate
 local bound = {}       -- [guid] = element: plates proven to be MY totem (see G.Identify)
 local seenAt = {}      -- [unit] = GetTime() when the nameplate appeared
@@ -168,41 +167,6 @@ end
 
 G.NEAR = 2 -- yd: points closer to the camera than this are not used for pieces or outline ends
 
--- Grid covering the square [-r, r] around (tn, tw), aligned to the camera, projected on screen.
--- Returns a list of cells { ul, ll, ur, lr = {x, y}, u0, u1, v0, v1 } or false (behind the camera).
-function G.Grid(c, tn, tw, r, k)
-    local Fn, Fw = cos(c.yaw), sin(c.yaw)
-    local Rn, Rw = sin(c.yaw), -cos(c.yaw)
-    local pts = {}
-    for i = 0, k do        -- i: left -> right
-        pts[i] = {}
-        for j = 0, k do    -- j: near -> far
-            local a = -r + 2 * r * i / k
-            local b = -r + 2 * r * j / k
-            local x, y, zc = G.Project(c, tn + a * Rn + b * Fn, tw + a * Rw + b * Fw, 0)
-            -- 0.4.23: a corner almost at the camera projects thousands of pixels away and its piece covers
-            -- the screen (the haze in the sky, the player's camera low on his totems): such pieces are left out
-            pts[i][j] = (x and zc >= G.NEAR) and { x, y } or false
-        end
-    end
-    local cells = {}
-    for i = 0, k - 1 do
-        for j = 0, k - 1 do
-            local ll, lr, ul, ur = pts[i][j], pts[i + 1][j], pts[i][j + 1], pts[i + 1][j + 1]
-            local cell = false
-            if ll and lr and ul and ur then
-                cell = {
-                    ul = { ul[1], ul[2] }, ll = { ll[1], ll[2] }, ur = { ur[1], ur[2] }, lr = { lr[1], lr[2] },
-                    u0 = i / k, u1 = (i + 1) / k,
-                    v0 = 1 - (j + 1) / k, v1 = 1 - j / k, -- top of the texture = far side
-                }
-            end
-            cells[#cells + 1] = cell
-        end
-    end
-    return cells
-end
-
 -- ===== Nameplates ==========================================================
 local function baseName(n)
     return (n:gsub("%s+[IVX]+$", "")) -- "Magma Totem II" -> "Magma Totem"
@@ -218,7 +182,7 @@ end
 local function myElementByName(name)
     local base = baseName(name)
     for e, reg in pairs(ns.Tracker.active) do
-        if not reg.test and reg.name then
+        if not reg.test and not reg.area and reg.name then
             local rb = baseName(reg.name)
             if base == rb or name:find(rb, 1, true) == 1 then return e, reg end
         end
@@ -351,6 +315,7 @@ function G.Describe()
 end
 
 function G.RescanAll()
+    roster = nil
     for u in pairs(plates) do plates[u] = nil end
     for g in pairs(bound) do
         local reg = ns.Tracker.active[bound[g]]
@@ -429,13 +394,16 @@ function G.HasCircles()
     if c.others or c.enemies then return true end
     local ok, _, class = pcall(UnitClass, "player")
     if not ok or class == nil or ns.Tracker.IsSecret(class) then return true end
-    for _, file in ipairs(ns.Config.CLASS_OPEN) do if file == class then return true end end
+    if class == "SHAMAN" or ns.db.areas.thrown or (class == "PALADIN" and ns.db.helps.auraRing) then return true end
+    for _, area in ipairs(ns.AREAS_OF[class] or {}) do if ns.Tracker.Shown(area) then return true end end
     return false
 end
 
 function G.WantsPlates()
     local c = ns.db.ground
     if not (c.enabled and c.autoPlates) then return false end
+    -- a class whose areas are not totems has no nameplate to follow: its settings stay as the player left them
+    if ns.Tracker.OwnAreas() and not (c.others or c.enemies) then return false end
     return G.HasCircles()
 end
 
@@ -513,15 +481,12 @@ G._show, G._hide = show, hide
 G.calls = 0 -- pieces sent to the game (measured by the developer panel)
 
 local function newDrawing(id)
-    local d = { fillTexture = {}, outline = {}, lines = {} }
+    local d = { lines = {} }
     -- every piece is placed relative to d.box's bottom-left corner: at the screen's bottom-left
     -- (measured mode) or at the nameplate's center (attached mode)
     d.box = CreateFrame("Frame", nil, layer)
     d.box:SetSize(1, 1)
     homeBox(d.box)
-    for i = 1, GRID * GRID do
-        d.fillTexture[i] = smooth(d.box:CreateTexture(nil, "BACKGROUND", nil, 1))
-    end
     if d.box.CreateLine then
         for i = 1, SEGMENTS do d.lines[i] = smooth(d.box:CreateLine(nil, "BORDER")) end
     end
@@ -595,12 +560,12 @@ end
 -- d.hidden: every piece is already hidden (with no totem this runs every frame). drawArea clears it.
 local function hideDrawing(d)
     if d.hidden and not d.attached and not d.hiddenLook then return end
-    for i = 1, #d.fillTexture do hide(d.fillTexture[i]) end
     hideLines(d)
-    if d.disc then hide(d.disc) hide(d.ring) end
+    if d.ring then hide(d.ring) end
     hide(d.icon)
     if d.iconFrame then hide(d.iconFrame) end
     hide(d.text)
+    if d.names then hide(d.names) end
     d.sig = nil
     detach(d)
     d.hidden = true
@@ -612,96 +577,12 @@ end
 G._hideAll = function() hideAll() end
 G._hideDrawing = function(d) hideDrawing(d) end
 
--- Puts a texture with its 4 corners at the given screen points (per-vertex warp). Only what changed is
--- sent: the anchor (top-left corner), the texture coordinates and the three other corners.
-local function warpQuad(tex, x0, y0, llx, lly, urx, ury, lrx, lry, u0, u1, v0, v1, box)
-    local k = tex._k
-    if not k then
-        k = {}
-        tex._k = k
-        tex:ClearAllPoints()
-        tex:SetSize(1, 1)
-        -- vertices: 1 = top-left, 2 = bottom-left, 3 = top-right, 4 = bottom-right
-        tex:SetVertexOffset(1, 0, 0)
-    end
-    if k.box ~= box or not same(k.x0, x0) or not same(k.y0, y0) then
-        tex:SetPoint("TOPLEFT", box, "BOTTOMLEFT", x0, y0)
-        k.box, k.x0, k.y0 = box, x0, y0
-        G.calls = G.calls + 1
-    end
-    if k.u0 ~= u0 or k.u1 ~= u1 or k.v0 ~= v0 or k.v1 ~= v1 then
-        tex:SetTexCoord(u0, u1, v0, v1)
-        k.u0, k.u1, k.v0, k.v1 = u0, u1, v0, v1
-        G.calls = G.calls + 1
-    end
-    local ax, ay = llx - x0, lly - (y0 - 1)
-    if not same(k.ax, ax) or not same(k.ay, ay) then
-        tex:SetVertexOffset(2, ax, ay); k.ax, k.ay = ax, ay; G.calls = G.calls + 1
-    end
-    local bx, by = urx - (x0 + 1), ury - y0
-    if not same(k.bx, bx) or not same(k.by, by) then
-        tex:SetVertexOffset(3, bx, by); k.bx, k.by = bx, by; G.calls = G.calls + 1
-    end
-    local cx, cy = lrx - (x0 + 1), lry - (y0 - 1)
-    if not same(k.cx, cx) or not same(k.cy, cy) then
-        tex:SetVertexOffset(4, cx, cy); k.cx, k.cy = cx, cy; G.calls = G.calls + 1
-    end
-    show(tex)
-end
-
 local function setColor(tex, r, g, b, a)
     local k = tex._c
-    if k and k[1] == r and k[2] == g and k[3] == b and same(k[4], a) then return end
+    if k and k[1] == r and k[2] == g and k[3] == b and k[4] == a then return end
     tex:SetVertexColor(r, g, b, a)
     tex._c = { r, g, b, a }
     G.calls = G.calls + 1
-end
-
--- The fill of one area: the pieces of G.Grid, placed without making tables (G.Grid made ~17 KB per area and frame).
--- Returns how many pieces are in front of the camera (on the screen or beyond its edges).
-local cornerX, cornerY = {}, {} -- kept from call to call; x = false: too close to the camera or behind it
-local function drawFill(d, c, tn, tw, r, ox, oy, cr, fill, SW, SH)
-    local k, side = GRID, GRID + 1
-    local Fn, Fw = cos(c.yaw), sin(c.yaw)
-    local Rn, Rw = Fw, -Fn
-    for i = 0, k do        -- i: left -> right
-        for j = 0, k do    -- j: near -> far
-            local a = -r + 2 * r * i / k
-            local b = -r + 2 * r * j / k
-            local x, y, zc = G.Project(c, tn + a * Rn + b * Fn, tw + a * Rw + b * Fw, 0)
-            local at = i * side + j + 1
-            if x and zc >= G.NEAR then cornerX[at], cornerY[at] = x, y else cornerX[at] = false end
-        end
-    end
-    local BIG = 3 * math.max(SW, SH)
-    local n = 0
-    for i = 0, k - 1 do
-        for j = 0, k - 1 do
-            local pf = d.fillTexture[i * k + j + 1]
-            local ll = i * side + j + 1
-            local ul, lr, ur = ll + 1, ll + side, ll + side + 1
-            local llx, lrx, ulx, urx = cornerX[ll], cornerX[lr], cornerX[ul], cornerX[ur]
-            local draw = false
-            if llx and lrx and ulx and urx then
-                local lly, lry, uly, ury = cornerY[ll], cornerY[lr], cornerY[ul], cornerY[ur]
-                n = n + 1 -- the area is still there, even when only this piece is off screen
-                -- a piece wholly beyond one screen edge is not drawn. The test uses the camera model's screen
-                -- (before the shift to the nameplate), so it also works on a plate (0.4.19 skipped plates)
-                local minx, maxx = math.min(ulx, llx, urx, lrx), math.max(ulx, llx, urx, lrx)
-                local miny, maxy = math.min(uly, lly, ury, lry), math.max(uly, lly, ury, lry)
-                if not (maxx < -4 or minx > SW + 4 or maxy < -4 or miny > SH + 4 or maxx - minx > BIG or maxy - miny > BIG) then
-                    draw = true
-                    if not pf._tex then pf:SetTexture(MEDIA .. "disc") pf._tex = true end
-                    -- top of the texture = far side
-                    warpQuad(pf, ulx + ox, uly + oy, llx + ox, lly + oy, urx + ox, ury + oy, lrx + ox, lry + oy,
-                        i / k, (i + 1) / k, 1 - (j + 1) / k, 1 - j / k, d.box)
-                    setColor(pf, cr[1], cr[2], cr[3], fill)
-                end
-            end
-            if not draw then hide(pf) end
-        end
-    end
-    return n
 end
 
 function G.Create()
@@ -746,7 +627,7 @@ function G.Apply()
     -- the fight calls this again.
     G.SetPlateCVars(G.WantsPlates())
     -- nothing updates the layer while it is hidden: the totems' name and bar must come back now
-    if not c.enabled then hideAll() end
+    if not c.enabled then hideAll() ns.Aim.Reset() end
     -- ground areas off: the player's own pin / tracked quest / marker setting come back
     if not c.enabled and ns.Nav then ns.Nav.Release("groundOff") end
 end
@@ -900,54 +781,100 @@ local function timerText(s)
     return tostring(math.floor(s + 0.5))
 end
 
--- How many of the group (you included) are inside the radius around (n, w).
-function G.CountInside(n, w, radius, pn, pw, map)
-    local inside, total = 0, 1
-    if (pn - n) ^ 2 + (pw - w) ^ 2 <= radius * radius then inside = 1 end
-    if not (IsInGroup and IsInGroup()) then return inside, total end
-    local prefix, max = "party", 4
-    if IsInRaid and IsInRaid() then prefix, max = "raid", 40 end
-    for i = 1, max do
-        local u = prefix .. i
-        if UnitExists(u) and not UnitIsUnit(u, "player") then
+-- A party member can disappear or be restricted while the roster changes.
+local function available(u)
+    local dead = UnitIsDeadOrGhost and UnitIsDeadOrGhost(u)
+    if isSecret(dead) or dead then return false end
+    if not UnitIsConnected then return true end
+    local on = UnitIsConnected(u)
+    return not isSecret(on) and on
+end
+
+local function coloredName(u)
+    local name = UnitName(u)
+    if isSecret(name) or not name then return nil end
+    local _, class = UnitClass(u)
+    local color = not isSecret(class) and class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if not (color and color.r) then return name end
+    return string.format("|cff%02x%02x%02x%s|r", color.r * 255, color.g * 255, color.b * 255, name)
+end
+
+function G.FriendName(u)
+    if available(u) then return coloredName(u) end
+end
+
+-- Totems affect your own party. Read each ally once for all totems, even in an outdoor raid.
+G.PARTY_EVERY = 0.1
+G.NAMES_FAR = 100
+local function ally(u, map, showNames)
+    local exists = UnitExists(u)
+    if isSecret(exists) or not exists then return end
+    local self = UnitIsUnit(u, "player")
+    if isSecret(self) or self or not available(u) then return end
+    local n, w, _, m = UnitPosition(u)
+    if isSecret(n) or isSecret(w) or isSecret(m) or m ~= map
+        or type(n) ~= "number" or type(w) ~= "number" then return end
+    return { n = n, w = w, name = showNames and coloredName(u) or nil }
+end
+
+local function partySnapshot(map, showNames)
+    local party = {}
+    for i = 1, 4 do
+        local ok, member = pcall(ally, "party" .. i, map, showNames)
+        if ok and member then party[#party + 1] = member end
+    end
+    if showNames and #party > 0 then party.player = G.FriendName("player") end
+    return party
+end
+
+-- Refresh on a map or option change, and on every frame below ten frames per second.
+local function nearbyParty(map, showNames, now)
+    if not roster or roster.map ~= map or roster.names ~= showNames
+        or now - roster.t >= G.PARTY_EVERY or (G.elapsed or 0) >= G.PARTY_EVERY then
+        roster = partySnapshot(map, showNames)
+        roster.map, roster.names, roster.t = map, showNames, now
+    end
+    return roster
+end
+
+-- Use the same sample and eligibility rules for the count and the names.
+function G.CountInside(n, w, radius, pn, pw, map, party)
+    local r2, far2 = radius * radius, G.NAMES_FAR ^ 2
+    local inside = (pn - n) ^ 2 + (pw - w) ^ 2 <= r2 and 1 or 0
+    local total, out = 1, {}
+    if not party then
+        if not (IsInGroup and IsInGroup()) then return inside, total end
+        party = partySnapshot(map, false)
+    end
+    if inside == 0 then out[1] = party.player end
+    for _, member in ipairs(party) do
+        local d2 = (member.n - n) ^ 2 + (member.w - w) ^ 2
+        if d2 <= far2 then
             total = total + 1
-            local un, uw, _, um = UnitPosition(u)
-            if un and not isSecret(un) and not isSecret(uw) and um == map then
-                if (un - n) ^ 2 + (uw - w) ^ 2 <= radius * radius then inside = inside + 1 end
-            end
+            if d2 <= r2 then inside = inside + 1
+            elseif member.name then out[#out + 1] = member.name end
         end
     end
-    return inside, total
+    return inside, total, total > 1 and #out > 0 and table.concat(out, ", ") or nil
 end
 
--- Outline strength for a fill level: Light 2% -> 0.30, Medium 3% -> 0.45, High 4% -> 0.60,
--- Very high 5% -> 0.75.
+-- Keep the beta4 profile keys. Restore beta2's four stroke alphas without its fill
+-- or the extra boost when inside the circle. Overlapping areas stay predictable.
+local strokeAlpha = { [0.01] = 0.30, [0.02] = 0.45, [0.025] = 0.60, [0.03] = 0.75 }
 function G.LineAlpha(opacity)
-    return math.max(0.2, math.min(0.8, (opacity or 0.04) * 15))
+    return strokeAlpha[ns.Profile.SnapOpacity(opacity)] or 0.60
 end
 
--- How many of my areas overlap each one (itself included), for the fill share.
-function G.Shares(active, map)
-    local out = {}
-    for e, r in pairs(active) do
-        if r.n and r.map == map and (r.radius or 0) > 0 then
-            local k = 1
-            for e2, r2 in pairs(active) do
-                if e2 ~= e and r2.n and r2.map == map and (r2.radius or 0) > 0 then
-                    local dn, dw = r.n - r2.n, r.w - r2.w
-                    if dn * dn + dw * dw < (r.radius + r2.radius) ^ 2 then k = k + 1 end
-                end
-            end
-            out[e] = k
-        end
-    end
-    return out
+-- Bring the selected hue to full brightness and mix in a little white.
+-- Only the existing stroke pixels change. No glow layer, blend mode or saved color changes.
+function G.EdgeColor(r, g, b, alpha)
+    local peak = math.max(r, g, b)
+    if peak <= 0 then return 1, 1, 1, alpha end
+    local scale = 0.8 / peak
+    return 0.2 + r * scale, 0.2 + g * scale, 0.2 + b * scale, alpha
 end
 
--- 0.4.22: on a nameplate the area is ONE transparent disc and ONE
--- ring, children of the totem's plate. The game carries them with the totem (no marker, no pin, no tremor).
--- Their size comes from the camera model: zoom (GetCameraZoom, real) and facing (real); the tilt is the
--- last measured one or the tilt setting (the game gives no camera tilt without the marker).
+-- The game carries this ring with the plate. The camera model gives its dimensions.
 -- Returns the ellipse center (relative to the projection origin), width and height in pixels.
 local DISC_STEPS = 48 -- 24 missed the extremes of big ellipses by up to 4 px
 local discCos, discSin = {}, {}
@@ -959,7 +886,7 @@ function G.DiscShape(base, tn, tw, r, z)
     z = z or 0
     local cx, cy, zc = G.Project(base, tn, tw, z)
     if not cx then return nil end
-    -- the circle's edge projected point by point: the disc fills the box it makes on screen (the near
+    -- the circle's edge projected point by point: the ring fits the box it makes on screen (the near
     -- half is bigger in perspective, so the box is wider and its middle is nearer than the totem's spot)
     local minx, maxx, miny, maxy, got = 1e9, -1e9, 1e9, -1e9, 0
     for k = 1, DISC_STEPS do
@@ -984,51 +911,40 @@ function G.DiscShape(base, tn, tw, r, z)
     return (minx + maxx) / 2, (miny + maxy) / 2, math.max(maxx - minx, 4), math.max(maxy - miny, 4)
 end
 
-G.NEUTRAL = { 0.86, 0.86, 0.86 } -- the fill of the stretched plate: a light neutral grey, never the icon
 local DISC_EPS = 0.3 -- px: smaller changes cannot be seen and are not sent
 local function moved(a, b) return a == nil or b == nil or abs(a - b) >= DISC_EPS end
 
-local function hideDisc(d)
-    if d.disc then hide(d.disc) hide(d.ring) end
+local function hideRing(d)
+    if d.ring then hide(d.ring) end
 end
 
-local function drawDisc(d, base, a, ox, oy, cr, fill, line, z)
+local function drawRing(d, base, a, ox, oy, cr, line, z)
     local x, y, w, h = G.DiscShape(base, a.n, a.w, a.radius, z)
-    if not x then hideDisc(d) return false end
+    if not x then hideRing(d) return false end
     x, y = x + ox, y + oy
-    if not d.disc then
-        d.disc = smooth(d.box:CreateTexture(nil, "BACKGROUND", nil, 1))
+    if not d.ring then
         d.ring = smooth(d.box:CreateTexture(nil, "BORDER"))
-        d.ring:SetTexture(MEDIA .. "ring")
-        d.disc:SetTexture(MEDIA .. "disc")
+    end
+    local texture = a.waiting and "ring-wait" or "ring"
+    if d.ringTexture ~= texture then
+        d.ring:SetTexture(MEDIA .. texture)
+        d.ringTexture = texture
         d.dk = {}
     end
     local k = d.dk
     if k.box ~= d.box or moved(k.x, x) or moved(k.y, y) then
-        d.disc:ClearAllPoints()
-        d.disc:SetPoint("CENTER", d.box, "BOTTOMLEFT", x, y)
         d.ring:ClearAllPoints()
         d.ring:SetPoint("CENTER", d.box, "BOTTOMLEFT", x, y)
         k.box, k.x, k.y = d.box, x, y
         G.calls = G.calls + 2
     end
     if moved(k.w, w) or moved(k.h, h) then
-        d.disc:SetSize(w, h)
         d.ring:SetSize(w, h)
         k.w, k.h = w, h
         G.calls = G.calls + 2
     end
-    -- the fill is a neutral color, the same for every totem.
-    -- The ring and the icon frame use the element color.
-    local nc = G.NEUTRAL
-    setColor(d.disc, nc[1], nc[2], nc[3], fill)
-    show(d.disc)
-    if ns.db.ground.outline then
-        setColor(d.ring, cr[1], cr[2], cr[3], math.min(0.9, line))
-        show(d.ring)
-    else
-        hide(d.ring)
-    end
+    setColor(d.ring, G.EdgeColor(cr[1], cr[2], cr[3], line))
+    show(d.ring)
     return true
 end
 
@@ -1047,63 +963,31 @@ local function drawArea(id, base, a, ox, oy, used)
         if a.lookPlate then hidePlateLook(d, a.lookPlate) end
     end
     local cr = a.color
-    local inside = a.dist <= (a.radius or 0)
-    -- the fill is exactly the chosen level; where k of your areas overlap, each one gets a share so
-    -- the pile is never stronger than the level (1 - (1 - t)^(1/k) per layer)
-    local fill = math.min(1, c.opacity * (cr[4] or 1))
-    if (a.share or 1) > 1 then fill = 1 - (1 - fill) ^ (1 / a.share) end
-    -- the line follows the level too: faint on Light, clear on Very high; a bit clearer inside
-    local line = G.LineAlpha(c.opacity) * (cr[4] or 1) * (inside and 1.2 or 1)
+    local line = G.LineAlpha(c.opacity)
     local n = 0
-    if (a.radius or 0) > 0 and a.onPlate then
-        -- 0.4.24:
-        -- the totem's plate itself, stretched and flattened to the area. 0.4.27: in the ground's plane at
-        -- the totem's feet (a.plateZ = 0), placed from the
-        -- game's plate point.
+    if (a.radius or 0) > 0 and (a.onPlate or #d.lines == 0
+        or ((d.attached or G._mode == "pin") and c.style == "plate")) then
         d.sig = nil
-        for i = 1, #d.fillTexture do hide(d.fillTexture[i]) end
         hideLines(d)
-        local plateFill = math.max(c.opacity or 0, c.plateFill or 0.08) * (cr[4] or 1)
-        -- overlapping plates share it, so the pile is never stronger than one (like the fill)
-        if (a.share or 1) > 1 then plateFill = 1 - (1 - plateFill) ^ (1 / a.share) end
-        if drawDisc(d, base, a, ox, oy, cr, plateFill, math.max(line, 0.75), a.plateZ) then n = 1 end
-    elseif (a.radius or 0) > 0 and (d.attached or G._mode == "pin") and c.style == "plate" then
-        d.sig = nil
-        for i = 1, #d.fillTexture do hide(d.fillTexture[i]) end
-        hideLines(d)
-        if drawDisc(d, base, a, ox, oy, cr, fill, line) then n = 1 end
+        if drawRing(d, base, a, ox, oy, cr, line, a.onPlate and a.plateZ or nil) then n = 1 end
     elseif (a.radius or 0) > 0 then
-        hideDisc(d)
+        hideRing(d)
         -- nothing that shapes the area changed (still camera, parked marker): the pieces stay as they are
-        local sig = string.format("%.5f|%.5f|%.4f|%.4f|%.3f|%.3f|%.3f|%.4f|%.4f|%.3f|%.2f|%.2f|%.4f|%.4f|%s|%s|%s|%s|%s|%s",
+        local sig = string.format("%.5f|%.5f|%.4f|%.4f|%.3f|%.3f|%.3f|%.4f|%.4f|%.3f|%.2f|%.2f|%.4f|%s|%s|%s|%s|%s",
             base.yaw or 0, base.pitch or 0, base.zoom or 0, base.target or 0, base.f or 0, base.cx or 0, base.cy or 0,
-            a.n, a.w, a.radius, ox, oy, fill, line, tostring(cr[1]), tostring(cr[2]), tostring(cr[3]),
-            tostring(c.outline), tostring(d.attached), tostring(#d.lines))
-        if sig == d.sig then
+            a.n, a.w, a.radius, ox, oy, line, tostring(cr[1]), tostring(cr[2]), tostring(cr[3]),
+            tostring(d.attached), tostring(#d.lines))
+        if sig == d.sig and d.waiting == a.waiting then
             n = d.n or 0
         else
-            d.sig = sig
-            local SW, SH = (UIParent:GetWidth() or 1e5) + 2, (UIParent:GetHeight() or 1e5) + 2
-            -- 0.4.23: a fill nobody can see (below 1.5%) is not drawn at all: only the outline is sent
-            if fill >= 0.015 then
-                n = n + drawFill(d, base, a.n, a.w, a.radius, ox, oy, cr, fill, SW, SH)
-            else
-                for i = 1, #d.fillTexture do hide(d.fillTexture[i]) end
-            end
-            if c.outline and #d.lines > 0 then
-                -- the outline counts too: with several totems on one spot the fill is too faint to be drawn, and
-                -- the whole area went out as soon as its center was behind the camera
-                n = n + G.DrawOutline(d, base, a.n, a.w, a.radius, ox, oy, cr, math.min(0.9, line))
-            else
-                hideLines(d)
-            end
+            d.sig, d.waiting = sig, a.waiting
+            n = G.DrawOutline(d, base, a.n, a.w, a.radius, ox, oy, cr, line, a.waiting)
             d.n = n
         end
     else
         d.sig = nil
-        for i = 1, #d.fillTexture do hide(d.fillTexture[i]) end
         hideLines(d)
-        hideDisc(d)
+        hideRing(d)
     end
     -- center: icon and text (timer · counter)
     local cx, cy = G.Project(base, a.n, a.w, a.onPlate and a.plateZ or 0)
@@ -1138,14 +1022,12 @@ local function drawArea(id, base, a, ox, oy, used)
             if d.iconFrame then hide(d.iconFrame) end
         end
         local parts = {}
-        if c.timer and a.expires then
+        if a.phase then parts[#parts + 1] = a.phase end
+        if c.timer and a.expires and not a.separateTimer then
             local remaining = a.expires - GetTime()
             if remaining > 0 then parts[#parts + 1] = timerText(remaining) end
         end
-        if c.counter and a.count and (a.radius or 0) > 0 then
-            local insideCount, total = G.CountInside(a.worldN, a.worldW, a.radius, a.pn, a.pw, a.map)
-            if total > 1 then parts[#parts + 1] = insideCount .. "/" .. total end
-        end
+        if a.count then parts[#parts + 1] = a.count end
         if #parts > 0 then
             local txt = table.concat(parts, " · ")
             if d.txt ~= txt then d.text:SetText(txt) d.txt = txt G.calls = G.calls + 1 end
@@ -1160,10 +1042,26 @@ local function drawArea(id, base, a, ox, oy, used)
         else
             hide(d.text)
         end
+        if a.names and #parts > 0 then
+            if not d.names then
+                d.names = d.box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                d.names:SetPoint("TOP", d.text, "BOTTOM", 0, -1)
+            end
+            if d.namesTxt ~= a.names or d.namesLang ~= ns.language then
+                d.names:SetText(string.format(ns.L.WHO_OUT, a.names))
+                d.namesLang = ns.language
+                d.namesTxt = a.names
+                G.calls = G.calls + 1
+            end
+            show(d.names)
+        elseif d.names then
+            hide(d.names)
+        end
     else
         hide(d.icon)
         if d.iconFrame then hide(d.iconFrame) end
         hide(d.text)
+        if d.names then hide(d.names) end
     end
     if n > 0 or d.icon._on then used[id] = true end
     d.cx, d.cy = cx, cy
@@ -1176,7 +1074,7 @@ for k = 0, SEGMENTS do
     local t = 2 * math.pi * k / SEGMENTS
     edgeCos[k], edgeSin[k] = cos(t), sin(t)
 end
-function G.DrawOutline(d, c, tn, tw, r, ox, oy, cr, alpha)
+function G.DrawOutline(d, c, tn, tw, r, ox, oy, cr, alpha, dashed)
     local SW, SH = (UIParent:GetWidth() or 1e5) + 2, (UIParent:GetHeight() or 1e5) + 2
     local scale = 1
     local ok, es = pcall(d.box.GetEffectiveScale, d.box)
@@ -1184,7 +1082,8 @@ function G.DrawOutline(d, c, tn, tw, r, ox, oy, cr, alpha)
     local thick = G.OUTLINE_PX / scale
     local px, py, pmx, pmy
     local n, sent = 0, 0
-    local box, red, green, blue = d.box, cr[1], cr[2], cr[3]
+    local box = d.box
+    local red, green, blue = G.EdgeColor(cr[1], cr[2], cr[3])
     for k = 0, SEGMENTS do
         local x, y, zc = G.Project(c, tn + r * edgeCos[k], tw + r * edgeSin[k], 0)
         if x and zc < G.NEAR then x = nil end
@@ -1197,7 +1096,7 @@ function G.DrawOutline(d, c, tn, tw, r, ox, oy, cr, alpha)
             -- camera is low: 0.4.18 updated ~690 pieces a frame while turning, half of them invisible)
             local off = pmx and mx and ((pmx < -2 and mx < -2) or (pmx > SW and mx > SW)
                 or (pmy < -2 and my < -2) or (pmy > SH and my > SH))
-            if px and x and not off then
+            if px and x and not off and (not dashed or k % 2 == 1) then
                 local L = ln._k
                 if not L then L = {} ln._k = L end
                 -- "not same(...)" written out: 5 calls less per segment
@@ -1215,7 +1114,7 @@ function G.DrawOutline(d, c, tn, tw, r, ox, oy, cr, alpha)
                 end
                 if new then L.box = box end
                 if L.t ~= thick and not same(L.t, thick) then ln:SetThickness(thick) L.t = thick end
-                if L.r ~= red or L.g ~= green or L.bl ~= blue or (L.al ~= alpha and not same(L.al, alpha)) then
+                if L.r ~= red or L.g ~= green or L.bl ~= blue or L.al ~= alpha then
                     ln:SetColorTexture(red, green, blue, alpha)
                     L.r, L.g, L.bl, L.al = red, green, blue, alpha
                 end
@@ -1307,7 +1206,7 @@ end
 -- on Forever, none refused). How far the mouse moves while a button is held is NOT readable (the game locks
 -- the cursor: 100 px in 4 s of dragging, 09:18), but WHEN the camera can change is: a mouse button
 -- held (or just let go), the wheel, the view keys. Without them the tilt cannot change by itself.
-G.CamInput = { holds = {}, lastT = -1e9, count = 0 }
+G.CamInput = { holds = {}, lastT = -1e9, count = 0, left = 0 } -- left: how many of them were the left button
 local CAM_HOLDS = {
     { "CameraOrSelectOrMoveStart", "CameraOrSelectOrMoveStop", "left" },
     { "TurnOrActionStart", "TurnOrActionStop", "right" },
@@ -1322,8 +1221,13 @@ function G.HookCameraInput()
     local function touch() I.lastT, I.count = GetTime(), I.count + 1 end
     for _, h in ipairs(CAM_HOLDS) do
         local key = h[3]
-        if type(_G[h[1]]) == "function" then pcall(hooksecurefunc, h[1], function() I.holds[key] = GetTime() touch() end) end
-        if type(_G[h[2]]) == "function" then pcall(hooksecurefunc, h[2], function() I.holds[key] = nil touch() end) end
+        local left = key == "left" and 1 or 0
+        if type(_G[h[1]]) == "function" then
+            pcall(hooksecurefunc, h[1], function() I.holds[key], I.left = GetTime(), I.left + left touch() end)
+        end
+        if type(_G[h[2]]) == "function" then
+            pcall(hooksecurefunc, h[2], function() I.holds[key], I.left = nil, I.left + left touch() end)
+        end
     end
     for _, name in ipairs(CAM_TAPS) do
         if type(_G[name]) == "function" then pcall(hooksecurefunc, name, touch) end
@@ -1519,6 +1423,10 @@ end
 update = function()
     if not layer or not layer:IsShown() then return end
     local c, T = ns.db.ground, ns.Tracker
+    T.Expire()
+    if ns.Recorder then ns.Recorder.CheckTime() end
+    local instance = IsInInstance and IsInInstance()
+    if not instance then ns.Aim.Poll() end
     local pn, pw, map = T.PlayerPosition()
     if not pn then
         hideAll()
@@ -1552,9 +1460,9 @@ update = function()
                 -- pinned to the screen edge: not at the totem, ignored
             elseif info.kind == "mine" and reg and reg.n and reg.map == map then
                 onScreen[info.e] = item
-            elseif info.kind == "candidate" and reg and reg.n and reg.map == map then
+            elseif not instance and info.kind == "candidate" and reg and reg.n and reg.map == map then
                 candidates[#candidates + 1] = item
-            else
+            elseif not instance then
                 otherPlates[#otherPlates + 1] = item
             end
         end
@@ -1616,7 +1524,7 @@ update = function()
     end
     attachedOnly = attachedOnly and #pts == 0
 
-    if ns.RadiusCheck then ns.RadiusCheck.Update(pn, pw, map) end
+    if not instance and ns.RadiusCheck then ns.RadiusCheck.Update(pn, pw, map) end
     -- the game's navigation marker: a world point the game projects for us (Nav.lua)
     local wantNav = false
     local areaPts = {}
@@ -1628,6 +1536,10 @@ update = function()
             areaPts[#areaPts + 1] = { reg.n - pn, reg.w - pw, reg.radius }
         end
     end
+    -- a spell on the cursor, or an edge around you or around a totem: the camera is needed for them too
+    if not instance and ns.Aim.Wants() then wantNav = true end
+    local rings = not instance and ns.Reach and ns.Reach.Rings(pn, pw, map)
+    if rings then wantNav = true end
     if ns.Track then ns.Track.areas = areaPts end
     if ns.Dev and ns.Dev.Pos then ns.Dev.Pos(pn, pw) end
     -- several marker points per second give yaw, pitch and the real camera distance (Track.lua)
@@ -1716,6 +1628,12 @@ update = function()
     elseif #pts > 0 then
         calibrated, how = G.Calibrate(base, pts)
         G._mode = calibrated and how or ("plate-" .. tostring(how))
+    elseif instance then
+        -- In a dungeon only an actual camera measurement can support a circle.
+        hideAll()
+        G._mode, cam.ok = "noAnchor", false
+        if ns.Recorder then record(base, onScreen, otherPlates, pn, pw) end
+        return
     elseif G.HoldValid() then
         base.yaw, base.pitch = (T.Facing() or 0) + (cam.yawOffset or 0), cam.pitch
         if cam.zoom and cam.zoomSetting == base.zoom then base.zoom = cam.zoom end
@@ -1755,7 +1673,7 @@ update = function()
             G._noAnchorSince = G._noAnchorSince or GetTime()
             if not G._warnedNoAnchor and GetTime() - G._noAnchorSince > 3 then
                 G._warnedNoAnchor = true
-                ns.Notify(ns.L.NO_ANCHOR)
+                ns.Notify(T.OwnAreas() and ns.L.STATUS_HIDDEN_AREA or ns.L.NO_ANCHOR)
             end
         else
             G._noAnchorSince = nil
@@ -1764,6 +1682,13 @@ update = function()
         return
     end
 
+    if instance and not calibrated and not pin then hideAll() return end
+    -- A Shaman may aim a thrown item with a live totem in view. A measured
+    -- camera is useful whether it came from navigation or from its plate.
+    if calibrated and not instance then
+        base.pn, base.pw = base.pn or pn, base.pw or pw
+        ns.Aim.Camera(base, map)
+    end
     local used = {}
     local now = GetTime()
     local plateZ = c.platesAtBase and 0 or c.plateHeight
@@ -1782,16 +1707,40 @@ update = function()
     end
     G._lastBase = base
     -- 2) my totems
-    local shares = G.Shares(T.active, map)
     local youN, youW = base.pn or pn, base.pw or pw
+    -- One roster per update, shared by the visible totems. Never read party positions in an instance.
+    local counts, names
+    if not instance and c.counter and IsInGroup and IsInGroup() then
+        local party
+        for e = 1, 4 do
+            local reg = T.active[e]
+            if reg and reg.n and reg.map == map and not reg.area and (reg.radius or 0) > 0 and not ns.NOT_FOR_GROUP[reg.key] then
+                party = party or nearbyParty(map, ns.db.helps.groupNames, now)
+                local inside, total, text = G.CountInside(reg.n, reg.w, reg.radius, pn, pw, map, party)
+                if total > 1 then
+                    counts = counts or {}
+                    counts[e] = inside .. "/" .. total
+                end
+                if text and not reg.test and not (names and names[text]) then
+                    names = names or {}
+                    names[e], names[text] = text, true
+                end
+            end
+        end
+    else
+        roster = nil
+    end
     for e, reg in pairs(T.active) do
-        if reg.n and reg.map == map then
+        if reg.n and reg.map == map and not (instance and (reg.area or reg.test)) then
             local tn, tw = reg.n - youN, reg.w - youW
             local a = {
                 n = tn, w = tw, radius = reg.radius or 0, color = T.ColorOf(reg.key, e),
                 icon = reg.icon, expires = reg.expires, dist = sqrt(tn * tn + tw * tw),
-                count = true, worldN = reg.n, worldW = reg.w, pn = pn, pw = pw, map = map,
-                share = shares[e],
+                count = counts and counts[e],
+                names = names and names[e],
+                phase = T.TrapPhase(reg),
+                waiting = T.WaitingTrap(reg),
+                separateTimer = reg.spell == 1725 and reg.aim,
             }
             local it = onScreen[e]
             if G._mode == "pin" then
@@ -1809,7 +1758,7 @@ update = function()
                     a.plate, a.unit = it.plate, it.u
                     a.onPlate, a.plateZ = c.style ~= "perspective", 0
                     drawArea("e" .. e, b, a, -px, -py - plateDY, used)
-                elseif c.pinFallback then
+                elseif c.pinFallback or (reg.area and calibrated) then
                     drawArea("e" .. e, base, a, pinOX, pinOY, used)
                 end
             elseif G._mode == "nav" then
@@ -1833,6 +1782,14 @@ update = function()
             elseif cameraTrusted or reg.test then
                 drawArea("e" .. e, base, a, 0, 0, used)
             end
+        end
+    end
+    -- edges with nothing inside: an aura around you, Fire Nova around the fire totem (Reach.lua)
+    if rings and (G._mode == "nav" or cameraTrusted) then
+        for _, r in ipairs(rings) do
+            local a = { n = r.you and 0 or r.n - youN, w = r.you and 0 or r.w - youW, radius = r.radius, color = r.color }
+            a.dist = sqrt(a.n * a.n + a.w * a.w)
+            drawArea(r.id, base, a, 0, 0, used)
         end
     end
     -- 3) other Shamans' totems (not in raids) and enemy totems

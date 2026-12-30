@@ -461,11 +461,11 @@ function D.Hud(rest)
         D.hudSaved = nil
         print("|cffffd200AoE King dev|r HUD off (radar and ground as before)")
     else
-        D.hudSaved = { enabled = db.enabled, size = db.size, range = db.range, background = db.background, fill = db.fill,
+        D.hudSaved = { enabled = db.enabled, size = db.size, range = db.range,
             legend = db.legend, pos = db.pos, onlyWithTotem = db.onlyWithTotem }
         D.hudGround = db.ground.enabled
         local size = tonumber(rest) or 560
-        db.enabled, db.size, db.range, db.background, db.fill, db.legend = true, size, 32, 0, 0.06, false
+        db.enabled, db.size, db.range, db.legend = true, size, 32, false
         db.pos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -40 }
         db.ground.enabled = false
         print("|cffffd200AoE King dev|r HUD on (" .. size .. " px, 32 yd to the edge); ground drawing hidden")
@@ -1212,7 +1212,86 @@ local function radius(rest)
     ns.ApplyAll()
 end
 
+-- Diagnostics to confirm in the real game what the API allows.
+local probeTexture
+local function status()
+    local L = ns.L
+    local T = ns.Tracker
+    probeTexture = probeTexture or UIParent:CreateTexture()
+    local n, w, map = T.PlayerPosition()
+    local d = T.Facing()
+    local build = GetBuildInfo and select(4, GetBuildInfo()) or "?"
+    local yesText, noText = L.YES, L.NO
+    ns.Notify(string.format("v%s | interface %s | %s", ns.version, tostring(build), ns.profileKey or "?"))
+    print(string.format("  %s: %s | %s: %s | %s: %s | %s: %s", L.ST_POSITION,
+        n and string.format("%.1f, %.1f (%s)", n, w, tostring(map)) or ("|cffff8866" .. L.HIDDEN .. "|r"),
+        L.ST_FACING, d and string.format("%.2f", d) or ("|cffff8866" .. L.HIDDEN .. "|r"),
+        L.ST_COMBAT, InCombatLockdown() and yesText or noText,
+        L.ST_INSTANCE, (IsInInstance and IsInInstance()) and yesText or noText))
+    local c = ns.db.ground
+    local nMine, nOthers = 0, 0
+    for _, info in pairs(ns.Ground._plates) do
+        if info.kind == "mine" then nMine = nMine + 1 else nOthers = nOthers + 1 end
+    end
+    local cam = ns.Ground._cam
+    print(string.format("  %s: %s | %s: %d/%d | %s: %s | zoom %s | SetVertexOffset: %s",
+        L.ST_GROUND, c.enabled and yesText or noText, L.ST_PLATES, nMine, nOthers,
+        L.ST_CAMERA, (cam.ok and string.format("%.0f°", math.deg(cam.pitch)) or L.ST_ESTIMATED) .. " [" .. tostring(ns.Ground._mode) .. "]"
+            .. (function()
+                -- real camera read with SaveView(1): tilt it and run /aoe status again; the number must change
+                local lp, ld, ly = ns.Ground.LiveCamera()
+                local lv = ns.Ground._live
+                local nav = ns.Nav and (" | nav: " .. tostring(ns.Nav.Reason())) or ""
+                local K = ns.Track
+                if K then
+                    local s = K.state
+                    nav = nav .. string.format(" | track: %s, aim %.2f yd%s%s", tostring(K.Reason()), K.AimHeight(),
+                        s.ok and string.format(", %.1f px, dist %.1f yd", s.rms or 0, s.dist or 0) or "",
+                        s.parked and ", marker parked" or (s.how and (", " .. s.how) or ""))
+                end
+                if not lp then return nav .. " | live: -" end
+                return nav .. string.format(" | live: %.1f° %.1f yd yaw %.1f°%s", lp, ld or 0, ly or 0, lv.pitchMoved and " (moving)" or "")
+            end)(),
+        GetCameraZoom and string.format("%.1f", GetCameraZoom()) or "?",
+        probeTexture.SetVertexOffset and yesText or "|cffff8866" .. noText .. "|r"))
+    local cv = {}
+    for k in pairs(ns.Ground.CVARS) do cv[#cv + 1] = k .. "=" .. tostring(GetCVar and GetCVar(k)) end
+    table.sort(cv)
+    print("  CVars: " .. table.concat(cv, ", "))
+    print("  " .. L.ST_BUTTON .. ": " .. tostring(ns.MinimapButton.mode))
+    for _, reg in ipairs(T.List()) do
+        local dist = (n and reg.n and reg.map == map) and string.format(L.YARDS1, ns.Geo.Distance(n, w, reg.n, reg.w)) or "?"
+        print(string.format("  [%s] %s %s, %s%s", L.ELEMENT[reg.element] or (reg.area and "AoE") or "?",
+            T.DisplayName(reg), string.format(L.YARDS, reg.radius or 0), dist, reg.test and (" (" .. L.TEST .. ")") or ""))
+    end
+    local log = ns.log
+    if #log > 0 then
+        print("  " .. L.ST_ERRORS .. ":")
+        for i = math.max(1, #log - 4), #log do print("   " .. log[i]) end
+    end
+end
+
 D.commands = {
+    test = function()
+        local L = ns.L
+        local ok, isOn = ns.Tracker.ToggleTest()
+        if not ok then ns.Notify(L.TEST_NO_POSITION)
+        elseif ns.Tracker.OwnAreas() then ns.Notify(isOn and L.TEST_AREA_ON or L.TEST_AREA_OFF)
+        else ns.Notify(isOn and L.TEST_ON or L.TEST_OFF) end
+        ns.Radar.UpdateVisibility()
+    end,
+    status = status,
+    plates = function()
+        local list = ns.Ground.Describe()
+        ns.Notify(string.format(ns.L.PLATES_SEEN, #list))
+        for _, line in ipairs(list) do print("  " .. line) end
+    end,
+    record = function(rest)
+        local R = ns.RecorderModule
+        if rest == "clear" then R.Clear()
+        elseif rest == "stop" or (rest == "" and R.Active()) then R.Stop("command")
+        else R.Start(rest) end
+    end,
     radius = radius,
     -- developer tools (removed for the beta): save the recordings to disk = /reload
     save = function() if ReloadUI then ReloadUI() end end,

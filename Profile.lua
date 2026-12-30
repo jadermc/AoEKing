@@ -80,10 +80,12 @@ end
 P.RenameKeys = renameKeys
 
 -- Snaps a free opacity value to the nearest named level.
-function P.SnapOpacity(v)
+function P.SnapOpacity(v, old)
+    if type(v) ~= "number" or v ~= v then return ns.DEFAULTS.ground.opacity end
     local best, bestD = ns.OPACITY_LEVELS[#ns.OPACITY_LEVELS].value, math.huge
-    for _, o in ipairs(ns.OPACITY_LEVELS) do
-        local d = math.abs((v or 0) - o.value)
+    for i, o in ipairs(ns.OPACITY_LEVELS) do
+        -- A saved Light/Medium/High/Very high choice used to mean 2/3/4/5.
+        local d = math.abs(v - (old and (i + 1) / 100 or o.value))
         if d < bestD then best, bestD = o.value, d end
     end
     return best
@@ -94,7 +96,7 @@ function P.Init()
     if AoEKingDB["perfis"] then AoEKingDB = renameKeys(AoEKingDB) end
     local db = AoEKingDB
     local from = db.version or 0
-    db.version = math.max(12, from)
+    db.version = math.max(13, from)
     db.profiles = db.profiles or {}
     db.log = db.log or {}
     if ns.version and db.lastVersion ~= ns.version then
@@ -168,6 +170,20 @@ function P.Init()
             end
         end
     end
+    if from < 13 then
+        for _, prof in pairs(db.profiles) do
+            if type(prof) == "table" then
+                prof.fill, prof.background = nil, nil
+                local g = prof.ground
+                if type(g) == "table" then
+                    g.opacity = P.SnapOpacity(g.opacity, true)
+                    g.outline, g.plateFill, g.fill = nil, nil, nil
+                    -- its setting left the window, and an aimed circle needs the marker
+                    g.navAnchor = "fixed"
+                end
+            end
+        end
+    end
     local key, prefix = P.Key()
     adoptLegacyProfile(db.profiles, key, prefix)
     db.profiles[key] = db.profiles[key] or {}
@@ -192,13 +208,17 @@ end
 -- ---- export / import ----
 local NOT_EXPORTED = { savedCVars = true, pos = true, minimap = true, learnedRadii = true, confirmedRadii = true }
 
+-- Older local settings stay intact, but a shared player profile must not
+-- enable options that can only be adjusted in the development build.
+local DEV_GROUND = { showDevTools = true, autoRecord = true, navAnchor = true }
 local function flatten(t, prefix, out)
     local keys = {}
     for k in pairs(t) do keys[#keys + 1] = k end
     table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
     for _, k in ipairs(keys) do
         local v = t[k]
-        if not NOT_EXPORTED[k] and (ns.Dev or (k ~= "radii" and k ~= "totemColors")) then
+        local private = k == "radii" or k == "totemColors" or (prefix == "ground." and DEV_GROUND[k])
+        if not NOT_EXPORTED[k] and (ns.Dev or not private) then
             local name = prefix .. tostring(k)
             if type(v) == "table" then
                 local list = #v > 0
@@ -224,12 +244,13 @@ end
 function P.Export()
     local out = {}
     flatten(ns.db, "", out)
-    return "AOEK2:" .. table.concat(out, ";")
+    return "AOEK2:edgeLevels=s;" .. table.concat(out, ";")
 end
 
 -- Only accepts keys that exist in the defaults (or totem radii) with the same type.
 local function expectedType(path)
-    if not ns.Dev and (path[1] == "radii" or path[1] == "totemColors") then return nil end
+    if not ns.Dev and (path[1] == "radii" or path[1] == "totemColors"
+        or (path[1] == "ground" and DEV_GROUND[path[2]])) then return nil end
     local t = ns.DEFAULTS
     for i, k in ipairs(path) do
         if type(t) ~= "table" then return nil end
@@ -251,6 +272,7 @@ function P.Import(text)
     text = text:gsub("%s", "")
     local body = text:match("^AOEK2:(.*)$")
     if not body then return false, 0 end
+    local old = not (";" .. body .. ";"):find(";edgeLevels=s;", 1, true)
     local applied = 0
     for pair in body:gmatch("[^;]+") do
         local key, value = pair:match("^([%w%._]+)=(.*)$")
@@ -278,6 +300,7 @@ function P.Import(text)
                 end
                 local last = path[#path]
                 if t[last] == nil and tonumber(last) and t[tonumber(last)] ~= nil then last = tonumber(last) end
+                if t == ns.db.ground and last == "opacity" then v = P.SnapOpacity(v, old) end
                 t[last] = v
                 applied = applied + 1
             end

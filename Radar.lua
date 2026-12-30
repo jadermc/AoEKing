@@ -7,8 +7,8 @@ local L = ns.L
 local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 local INTERVAL = 0.05 -- 20 updates per second: light enough for weak PCs
 
-local frame, canvas, background, rim, arrow, northMark, warning, gear, legend
-local areas = {}    -- [element] = { fillTexture, outline, icon }
+local frame, canvas, rim, arrow, northMark, warning, gear, legend
+local areas = {}    -- [element] = { outline, icon }
 local dots = {}   -- group members
 local lines = {}   -- legend
 local mask
@@ -27,14 +27,10 @@ end
 
 local function newArea(element)
     local a = {}
-    a.fillTexture = canvas:CreateTexture(nil, "BACKGROUND", nil, 2)
-    a.fillTexture:SetTexture(MEDIA .. "disc")
     a.outline = canvas:CreateTexture(nil, "BORDER")
-    a.outline:SetTexture(MEDIA .. "ring")
     a.icon = canvas:CreateTexture(nil, "ARTWORK")
     a.icon:SetSize(16, 16)
     a.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    applyMask(a.fillTexture)
     applyMask(a.outline)
     applyMask(a.icon)
     areas[element] = a
@@ -105,9 +101,6 @@ function R.Create()
         end
     end
 
-    background = canvas:CreateTexture(nil, "BACKGROUND", nil, 0)
-    background:SetTexture(MEDIA .. "disc")
-    background:SetAllPoints(canvas)
 
     rim = canvas:CreateTexture(nil, "OVERLAY", nil, 1)
     rim:SetTexture(MEDIA .. "border")
@@ -173,13 +166,11 @@ function R.ApplyConfig()
     frame:ClearAllPoints()
     frame:SetPoint(db.pos.point, UIParent, db.pos.relPoint, db.pos.x, db.pos.y)
     frame:EnableMouse(not db.locked)
-    background:SetVertexColor(0.04, 0.05, 0.07, db.background)
     legend:SetScale(db.legendScale)
     legend:SetShown(db.legend)
     for e, a in pairs(areas) do
         local r, g, b = color(e)
-        a.outline:SetVertexColor(r, g, b, 1)
-        a.fillTexture:SetVertexColor(r, g, b, db.fill)
+        a.outline:SetVertexColor(ns.Ground.EdgeColor(r, g, b, ns.Ground.LineAlpha(db.ground.opacity)))
     end
     R.UpdateVisibility()
 end
@@ -206,10 +197,12 @@ local function updateLegend(list, layout)
         local r, g, b = color(reg.element, reg.key)
         l.stripe:SetVertexColor(r, g, b, 1)
         local name = ns.Tracker.DisplayName(reg) .. (reg.test and (" (" .. L.TEST .. ")") or "")
+        local phase = ns.Tracker.TrapPhase(reg)
+        if phase then name = name .. " · " .. phase end
         l.text:SetText(name .. "  " .. distanceText(layout[i], reg))
         -- timer: GetTotemDuration returns an object the game draws even in combat.
         -- Only reapplied when the totem changes or every 2 s (avoids per-frame work).
-        if not reg.test and GetTotemDuration and l.timer.SetCooldownFromDurationObject then
+        if not reg.test and not reg.area and GetTotemDuration and l.timer.SetCooldownFromDurationObject then
             local t = GetTime()
             if l.timerReg ~= reg or (t - (l.timerAt or 0)) > 2 then
                 l.timerReg, l.timerAt = reg, t
@@ -267,19 +260,17 @@ function R.Update()
             local r, g, b = color(reg.element, reg.key)
             local d = item.diameter
             if d > 1 then
-                a.fillTexture:SetSize(d, d)
+                local texture = ns.Tracker.WaitingTrap(reg) and "ring-wait" or "ring"
+                if a.texture ~= texture then
+                    a.outline:SetTexture(MEDIA .. texture)
+                    a.texture = texture
+                end
                 a.outline:SetSize(d, d)
-                a.fillTexture:ClearAllPoints()
-                a.fillTexture:SetPoint("CENTER", canvas, "CENTER", item.x, item.y)
                 a.outline:ClearAllPoints()
                 a.outline:SetPoint("CENTER", canvas, "CENTER", item.x, item.y)
-                local factor = item.inside and 1 or 0.55
-                a.fillTexture:SetVertexColor(r, g, b, db.fill * factor)
-                a.outline:SetVertexColor(r, g, b, item.inside and 1 or 0.6)
-                a.fillTexture:Show()
+                a.outline:SetVertexColor(ns.Ground.EdgeColor(r, g, b, ns.Ground.LineAlpha(db.ground.opacity)))
                 a.outline:Show()
             else
-                a.fillTexture:Hide()
                 a.outline:Hide()
             end
             a.icon:SetTexture(reg.icon)
@@ -287,30 +278,31 @@ function R.Update()
             a.icon:SetPoint("CENTER", canvas, "CENTER", item.x, item.y)
             a.icon:Show()
         else
-            a.fillTexture:Hide()
             a.outline:Hide()
             a.icon:Hide()
         end
     end
     for e, a in pairs(areas) do
-        if not used[e] then a.fillTexture:Hide(); a.outline:Hide(); a.icon:Hide() end
+        if not used[e] then a.outline:Hide(); a.icon:Hide() end
     end
 
     -- group members (open world only; UnitPosition does not work for units outside the group)
     local np = 0
-    if db.group and pn and IsInGroup and IsInGroup() then
+    if db.group and pn and IsInGroup and IsInGroup() and not (IsInInstance and IsInInstance()) then
         local prefix, total = "party", 4
         if IsInRaid and IsInRaid() then prefix, total = "raid", 40 end
         for i = 1, total do
             local u = prefix .. i
-            if UnitExists(u) and not UnitIsUnit(u, "player") then
-                local un, uw, _, unitMap = UnitPosition(u)
-                if un and not T.IsSecret(un) and not T.IsSecret(uw) and unitMap == map then
+            local ok, exists = pcall(UnitExists, u)
+            local known, self = pcall(UnitIsUnit, u, "player")
+            if ok and not T.IsSecret(exists) and exists and known and not T.IsSecret(self) and not self then
+                local read, un, uw, _, unitMap = pcall(UnitPosition, u)
+                if read and T.IsNumber(un) and T.IsNumber(uw) and T.IsNumber(unitMap) and unitMap == map then
                     local sx, sy = ns.Geo.ToScreen(un - pn, uw - pw, facing, rotate)
                     np = np + 1
                     local p = dots[np] or newDot(np)
-                    local _, classToken = UnitClass(u)
-                    local cc = classToken and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classToken]
+                    local shown, _, classToken = pcall(UnitClass, u)
+                    local cc = shown and not T.IsSecret(classToken) and classToken and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classToken]
                     if cc then p:SetVertexColor(cc.r, cc.g, cc.b, 1) else p:SetVertexColor(1, 1, 1, 1) end
                     p:ClearAllPoints()
                     p:SetPoint("CENTER", canvas, "CENTER", sx * ppy, sy * ppy)

@@ -1,5 +1,4 @@
--- AoE King: settings window. Side menu with Welcome and one tab per class (0.4.29: Shaman, Mage and
--- Hunter open, the others grayed "coming soon"; beta14: every circle option is in the Shaman tab), in 3 themes:
+-- AoE King: settings for the nine classes and thrown items. Three themes:
 -- Forever (colors of the WoW: Forever logo), Dark and Caverns of Time. No external libraries.
 local ADDON, ns = ...
 local C = {}
@@ -59,7 +58,7 @@ local function apply()
     ns.Ground.Apply()
 end
 
--- dotted fields ("ground.outline") point into sub-tables of the profile
+-- dotted fields ("ground.opacity") point into sub-tables of the profile
 local function getField(field)
     local t, k = ns.db, field
     local a, b = field:match("^([^%.]+)%.(.+)$")
@@ -358,24 +357,20 @@ local function pickColor(get, set, onChange)
     before = { before[1], before[2], before[3], before[4] or 1 }
     local function readPicker()
         local r, g, b = ColorPickerFrame:GetColorRGB()
-        local a = before[4]
-        if ColorPickerFrame.GetColorAlpha then a = ColorPickerFrame:GetColorAlpha() or a
-        elseif OpacitySliderFrame then a = 1 - OpacitySliderFrame:GetValue() end
-        set({ r, g, b, a })
+        set({ r, g, b, 1 })
         onChange()
         apply()
     end
     local info = {
-        r = before[1], g = before[2], b = before[3], opacity = before[4], hasOpacity = true,
-        swatchFunc = readPicker, opacityFunc = readPicker,
+        r = before[1], g = before[2], b = before[3], hasOpacity = false,
+        swatchFunc = readPicker,
         cancelFunc = function() set(before) onChange() apply() end,
     }
     if ColorPickerFrame.SetupColorPickerAndShow then
         ColorPickerFrame:SetupColorPickerAndShow(info)
     else
         ColorPickerFrame.func, ColorPickerFrame.opacityFunc = info.swatchFunc, info.opacityFunc
-        ColorPickerFrame.cancelFunc, ColorPickerFrame.hasOpacity = info.cancelFunc, true
-        ColorPickerFrame.opacity = 1 - before[4]
+        ColorPickerFrame.cancelFunc, ColorPickerFrame.hasOpacity = info.cancelFunc, false
         ColorPickerFrame:SetColorRGB(before[1], before[2], before[3])
         ColorPickerFrame:Show()
     end
@@ -489,9 +484,6 @@ local function section(page, st, caption)
     st.gap(10)
 end
 
-local function pct(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end
-local function px(v) return string.format("%d px", v) end
-local function yd(v) return string.format(L.YARDS, v) end
 local function times(v) return string.format("%.1fx", v) end
 
 -- ===== Window ==============================================================
@@ -503,10 +495,12 @@ local function statusLine()
     if not g.enabled then return L.STATUS_OFF, "dim" end
     local n = 0
     for _ in pairs(ns.Tracker.active) do n = n + 1 end
-    if n == 0 then return L.STATUS_WAITING, "muted" end
+    local own = ns.Tracker.OwnAreas()
+    if n == 0 then return own and L.STATUS_WAITING_AREA or L.STATUS_WAITING, "muted" end
     local mode = tostring(ns.Ground._mode or "")
     if mode == "noPosition" then return L.STATUS_NO_POSITION, "muted" end
-    if mode == "noAnchor" or mode == "" then return L.STATUS_HIDDEN, "muted" end
+    if mode == "noAnchor" or mode == "" then return own and L.STATUS_HIDDEN_AREA or L.STATUS_HIDDEN, "muted" end
+    if own then return string.format(L.STATUS_AREA, n), "ok" end
     if mode:find("^attached") or mode == "estimate" then return string.format(L.STATUS_ATTACHED, n), "ok" end
     return string.format(L.STATUS_CAMERA, n), "ok"
 end
@@ -519,7 +513,10 @@ local function showTab(name)
     if window then window.title:SetText(nav[name] and nav[name].caption or "") end
     if pages[name] and pages[name].scroll then pages[name].scroll.place() end
     if C._testBtn then
-        C._testBtn:SetShown(name ~= "welcome")
+        C._testBtn:SetShown(name == "shaman" or ns.Tracker.AreasFor(name:upper()) ~= nil)
+        C._testBtn.caption:SetText(L[ns.Tracker.AreasFor((name or ""):upper()) and "SHOW_TEST_AREA" or "SHOW_TEST"])
+    end
+    if C._restoreBtn then
         C._restoreBtn:SetShown(name ~= "welcome")
         C._feedback:SetShown(name == "welcome")
     end
@@ -539,10 +536,8 @@ function C.Festive()
     return false
 end
 
--- opt: { class = "SHAMAN" } for a class tab, { soon = true } for a grayed "coming soon" one
 local NAV_H, NAV_STEP = 38, 45
-local function navButton(parent, key, caption, icon, y, opt)
-    opt = opt or {}
+local function navButton(parent, key, caption, icon, y)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(SIDE - 20, NAV_H)
     b:SetPoint("TOPLEFT", 10, y)
@@ -553,29 +548,10 @@ local function navButton(parent, key, caption, icon, y, opt)
     b.icon:SetPoint("LEFT", 4, 0)
     b.text = label(b, "GameFontHighlight", "muted", caption)
     onLanguageChange(function() b.caption = caption() end)
-    b.soon = opt.soon
-    if opt.soon then
-        -- grayed, not clickable, with a small yellow "coming soon" under the name
-        b.text:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 8, -1)
-        b.tag = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        b.tag:SetPoint("TOPLEFT", b.text, "BOTTOMLEFT", 0, -1)
-        onLanguageChange(function() b.tag:SetText(L.COMING_SOON) end)
-        b.tag:SetTextColor(1, 0.82, 0)
-        b.tag:SetScale(0.85)
-    else
-        b.text:SetPoint("LEFT", b.icon, "RIGHT", 8, 0)
-    end
+    b.text:SetPoint("LEFT", b.icon, "RIGHT", 8, 0)
     function b.update()
         local r, g, bl = color("active")
-        b.icon:SetTexture(MEDIA .. "icon-" .. icon)
-        if b.soon then
-            b.icon:SetDesaturated(true)
-            b.icon:SetAlpha(0.5)
-            b.bg:SetColorTexture(r, g, bl, 0)
-            b.text.role = "dim"
-            b.text:SetTextColor(color("dim"))
-            return
-        end
+        b.icon:SetTexture(icon == "misc" and "Interface\\Icons\\INV_Misc_Bomb_06" or MEDIA .. "icon-" .. icon)
         b.bg:SetColorTexture(r, g, bl, b.selected and 1 or (b.hover and 0.5 or 0))
         b.text.role = b.selected and "activeText" or "muted"
         b.text:SetTextColor(color(b.text.role))
@@ -583,23 +559,14 @@ local function navButton(parent, key, caption, icon, y, opt)
         b.icon:SetVertexColor(v, v, v)
     end
     paint(b.update)
-    if b.soon then
-        tooltip(b, function() return b.caption .. " – " .. L.COMING_SOON end)
-        if b.SetEnabled then b:SetEnabled(false) end
-    else
-        b:SetScript("OnEnter", function() b.hover = true b.update() end)
-        b:SetScript("OnLeave", function() b.hover = false b.update() end)
-        b:SetScript("OnClick", function() showTab(key) end)
-    end
+    b:SetScript("OnEnter", function() b.hover = true b.update() end)
+    b:SetScript("OnLeave", function() b.hover = false b.update() end)
+    b:SetScript("OnClick", function() showTab(key) end)
     nav[key] = b
     return b
 end
 
--- 0.4.29: the class tabs. Open ones have pages; the others are listed grayed, "coming soon".
--- beta10: only the Shaman opens in the first public version. To open Mage or Hunter again, move the
--- name back to CLASS_OPEN: the menu and the page follow it.
-C.CLASS_OPEN = { "SHAMAN" }
-C.CLASS_SOON = { "MAGE", "HUNTER", "WARRIOR", "PALADIN", "ROGUE", "PRIEST", "WARLOCK", "DRUID" }
+C.CLASS_OPEN = { "SHAMAN", "PALADIN", "HUNTER", "MAGE", "WARRIOR", "ROGUE", "PRIEST", "WARLOCK", "DRUID", "MISC" }
 
 local function themeButton(parent, key, x)
     local b = CreateFrame("Button", nil, parent)
@@ -645,11 +612,7 @@ local function buildSidebar()
     navButton(side, "welcome", textFor("TAB_WELCOME"), "welcome", y)
     for _, file in ipairs(C.CLASS_OPEN) do
         y = y - NAV_STEP
-        navButton(side, file:lower(), function() return className(file) end, file:lower(), y, { class = file })
-    end
-    for _, file in ipairs(C.CLASS_SOON) do
-        y = y - NAV_STEP
-        navButton(side, file:lower(), function() return className(file) end, file:lower(), y, { class = file, soon = true })
+        navButton(side, file:lower(), function() return className(file) end, file:lower(), y)
     end
 
     local tl = label(side, "GameFontDisableSmall", "dim", textFor("THEME"))
@@ -756,24 +719,130 @@ local function buildWelcome(page)
     page.art, page.greeting = art, greeting
 end
 
-local function buildAppearance(page, st)
+local function buildAppearance(page, st, noCounter)
     st.gap(14)
-    local fl = label(page, "GameFontHighlight", "muted", textFor("FILL"))
+    local fl = label(page, "GameFontHighlight", "muted", textFor("EDGE"))
     fl:SetPoint("TOPLEFT", page, "TOPLEFT", 0, st.y - 9)
     local levels = {}
     for i, o in ipairs(ns.OPACITY_LEVELS) do levels[i] = { label = textFor(o.key), value = o.value } end
-    C._fill = st.put(segmented(page, levels, "ground.opacity", CONTENT_W - 110), 50, 110)
+    local edge = st.put(segmented(page, levels, "ground.opacity", CONTENT_W - 110), 50, 110)
+    C._edge = C._edge or edge
 
     local checks = {
-        { textFor("OUTLINE_SHORT"), "ground.outline" }, { textFor("ICON_SHORT"), "ground.centerIcon" },
-        { textFor("TIME_SHORT"), "ground.timer" }, { textFor("PARTY_SHORT"), "ground.counter" },
+        { textFor(noCounter and "ICON_AREA" or "ICON_SHORT"), "ground.centerIcon" },
+        { textFor("TIME_SHORT"), "ground.timer" }, not noCounter and { textFor("PARTY_SHORT"), "ground.counter" } or nil,
     }
     local y0 = st.y
     for i, c in ipairs(checks) do
         local cb = checkbox(page, c[1], c[2], CONTENT_W / 2 - 8)
         cb:SetPoint("TOPLEFT", page, "TOPLEFT", ((i - 1) % 2) * (CONTENT_W / 2), y0 - math.floor((i - 1) / 2) * 30)
     end
-    st.gap(76)
+    st.gap(noCounter and 46 or 76)
+end
+
+-- The first card of a class page: the switch of the circles and what they are doing now.
+local statusUpdates = {}
+function C._updateStatus() for _, fn in ipairs(statusUpdates) do fn() end end
+local function circleCard(page, st, caption)
+    local card = CreateFrame("Frame", nil, page)
+    card:SetSize(CONTENT_W, 72)
+    rect(card, "card")
+    border(card, "cardEdge")
+    local t = label(card, "GameFontNormal", "text", textFor(caption))
+    t:SetPoint("TOPLEFT", 14, -12)
+    t:SetWidth(CONTENT_W - 90)
+    t:SetJustifyH("LEFT")
+    local status = label(card, "GameFontHighlightSmall", "ok", "")
+    status:SetPoint("TOPLEFT", 14, -46)
+    status:SetWidth(CONTENT_W - 90)
+    local sw = switch(card, "ground.enabled")
+    sw:SetPoint("RIGHT", -14, 0)
+    local function updateStatus()
+        local txt, role = statusLine()
+        status:SetText(txt)
+        status.role = role
+        status:SetTextColor(color(role))
+    end
+    paint(updateStatus)
+    refreshers[#refreshers + 1] = updateStatus
+    statusUpdates[#statusUpdates + 1] = updateStatus
+    st.put(card, 86)
+    return sw, status
+end
+
+-- The switches and swatches share the same keys as the tracker. Long lists scroll within their tab.
+C._areaPages = {}
+local function buildHelps(page, st, file, ui)
+    local reaches = ns.REACHES[file]
+    local pet, ready = ns.PET_HEALS[file], ns.L.HELP_READY[file]
+    if not (reaches or pet or ready or file == "SHAMAN") then return end
+    section(page, st, textFor("HELPS_TITLE"))
+    local function help(key, caption)
+        ui[key] = st.put(checkbox(page, caption, "helps." .. key, CONTENT_W - 12), 34)
+    end
+    if file == "SHAMAN" then
+        help("groupNames", textFor("HELP_GROUP_NAMES"))
+        help("fireNova", textFor("HELP_FIRE_NOVA"))
+        return
+    end
+    if file == "PALADIN" then help("auraRing", textFor("HELP_AURA_RING")) end
+    if reaches then
+        help("reach" .. file, function()
+            if file == "PALADIN" then return L.HELP_REACH_AURA end
+            local names = {}
+            for _, r in ipairs(reaches) do
+                local id = ns.Tracker.Knows(r.ids) or r.ids[1]
+                names[#names + 1] = ns.Tracker.Info(id).name
+            end
+            return string.format(L.HELP_REACH, table.concat(names, ", "))
+        end)
+    end
+    if pet then help("petFar", textFor("HELP_PET_FAR")) end
+    if ready then help("ready", function() return L.HELP_READY[file] end) end
+    local hint = label(page, "GameFontHighlightSmall", "muted", textFor("NOTICE_HINT"))
+    hint:SetWidth(CONTENT_W - 12)
+    st.put(hint, 32)
+    local function caption() return ns.Notice.unlocked and L.ADVISOR_LOCK or L.NOTICE_MOVE end
+    ui.move = st.put(button(page, caption, 200, function()
+        ns.Notice.SetUnlocked(not ns.Notice.unlocked)
+        for _, other in pairs(C._areaPages) do
+            if other.move then other.move.caption:SetText(caption()) end
+        end
+    end), 38)
+end
+
+local function buildAreas(tab, file)
+    local sf, page = scrollPage(tab)
+    tab.scroll = sf
+    local st, areas = stack(page), ns.Tracker.AreasFor(file)
+    local ui = { swatches = {}, switches = {} }
+    C._areaPages[file] = ui
+    if areas then
+        ui.master, ui.status = circleCard(page, st, "AREA_CIRCLE")
+        local aimed = false
+        for _, d in ipairs(areas) do if d.aimed then aimed = true end end
+        local key = file == "HUNTER" and "TRAP_HINT" or aimed and "AIM_HINT" or "AREA_HINT"
+        local hint = label(page, "GameFontHighlightSmall", "muted", textFor(key))
+        hint:SetWidth(CONTENT_W - 12)
+        st.put(hint, 42)
+        for _, d in ipairs(areas) do
+            local function spell()
+                if file == "MISC" then return L.THROWN_ITEMS end
+                local name = ns.Tracker.Info(d.ids[1]).name
+                if d.radius == 0 then return name .. "  (" .. L.AREA_MARK .. ")" end
+                return d.aimed and name .. "  (" .. L.AREA_AIMED .. ")" or name
+            end
+            local cb = checkbox(page, spell, "areas." .. d.key, CONTENT_W - 90)
+            ui.switches[d.key] = st.put(cb, 0)
+            local sw = swatch(page, function() return ns.db.areaColors[d.key] end,
+                function(v) ns.db.areaColors[d.key] = v end,
+                function() return string.format(L.ELEMENT_COLOR_OF, spell()) end, nil, 56, 26)
+            ui.swatches[d.key] = { swatch = st.put(sw, 36, CONTENT_W - 70), name = cb.text }
+        end
+        buildAppearance(page, st, true)
+    end
+    buildHelps(page, st, file, ui)
+    page:SetHeight(-st.y + 12)
 end
 
 -- Shaman (0.4.30): the circle switch, the circle colors with each element's name under it, and the
@@ -784,30 +853,7 @@ local function buildShaman(tab)
     local sf, page = scrollPage(tab)
     tab.scroll = sf
     local st = stack(page)
-    local card = CreateFrame("Frame", nil, page)
-    card:SetSize(CONTENT_W, 72)
-    rect(card, "card")
-    border(card, "cardEdge")
-    local t = label(card, "GameFontNormal", "text", textFor("SHAMAN_CIRCLE"))
-    t:SetPoint("TOPLEFT", 14, -12)
-    t:SetWidth(CONTENT_W - 90)
-    t:SetJustifyH("LEFT")
-    local status = label(card, "GameFontHighlightSmall", "ok", "")
-    status:SetPoint("TOPLEFT", 14, -46)
-    status:SetWidth(CONTENT_W - 90)
-    local sw = switch(card, "ground.enabled")
-    sw:SetPoint("RIGHT", -14, 0)
-    C._master, C._status = sw, status
-    local function updateStatus()
-        local txt, role = statusLine()
-        status:SetText(txt)
-        status.role = role
-        status:SetTextColor(color(role))
-    end
-    paint(updateStatus)
-    refreshers[#refreshers + 1] = updateStatus
-    C._updateStatus = updateStatus
-    st.put(card, 86)
+    C._master, C._status = circleCard(page, st, "SHAMAN_CIRCLE")
 
     st.put(label(page, "GameFontHighlight", "muted", textFor("CIRCLE_COLORS")), 24)
     C._elementSwatches = {}
@@ -824,6 +870,8 @@ local function buildShaman(tab)
     end
     st.gap(70)
     buildAppearance(page, st)
+    C._areaPages.SHAMAN = {}
+    buildHelps(page, st, "SHAMAN", C._areaPages.SHAMAN)
 
     section(page, st, textFor("ADVISOR_TITLE"))
     local hint = label(page, "GameFontHighlightSmall", "muted", textFor("ADVISOR_HINT"))
@@ -844,32 +892,6 @@ local function buildShaman(tab)
     st.put(move, 36)
     C._advisorMove = move
     buildShamanOptions(tab, page, st)
-end
-
--- Mage, Hunter: what is planned, shown as disabled cards with a small yellow "coming soon"
-local function buildPreview(page, file)
-    local st = stack(page)
-    st.put(label(page, "GameFontHighlightSmall", "muted", textFor("PREVIEW_HINT")), 26)
-    local plan = (L.PLAN and L.PLAN[file]) or {}
-    for i in ipairs(plan) do
-        local card = CreateFrame("Frame", nil, page)
-        card:SetSize(CONTENT_W, 62)
-        rect(card, "card")
-        border(card, "cardEdge")
-        local t = label(card, "GameFontNormal", "muted", function() return L.PLAN[file][i][1] end)
-        t:SetPoint("TOPLEFT", 14, -11)
-        local tag = card:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        tag:SetPoint("LEFT", t, "RIGHT", 8, 0)
-        onLanguageChange(function() tag:SetText(L.COMING_SOON) end)
-        tag:SetTextColor(1, 0.82, 0)
-        tag:SetScale(0.85)
-        local d = label(card, "GameFontHighlightSmall", "dim", function() return L.PLAN[file][i][2] end)
-        d:SetPoint("TOPLEFT", 14, -31)
-        d:SetWidth(CONTENT_W - 28)
-        d:SetJustifyH("LEFT")
-        st.put(card, 70)
-    end
-    onLanguageChange(function() page.plan = L.PLAN[file] end)
 end
 
 -- Lower part of the Shaman tab: experimental, drawing, radar, profile, recording.
@@ -911,15 +933,13 @@ buildShamanOptions = function(tab, child, st)
     end
     st.gap(96)
     local sliders = {
-        { textFor("RADAR_SIZE"), 120, 420, 10, "size", px }, { textFor("RADAR_RANGE"), 15, 80, 1, "range", yd },
-        { textFor("BACKGROUND"), 0, 1, 0.05, "background", pct }, { textFor("LEGEND_SIZE"), 0.6, 1.6, 0.1, "legendScale", times },
-        { textFor("RADAR_FILL"), 0, 0.6, 0.02, "fill", pct },
+        { textFor("LEGEND_SIZE"), 0.6, 1.6, 0.1, "legendScale", times },
     }
     for i, s in ipairs(sliders) do
         local w = slider(child, s[1], s[2], s[3], s[4], s[5], s[6], half - 20)
         w:SetPoint("TOPLEFT", child, "TOPLEFT", ((i - 1) % 2) * half, st.y - math.floor((i - 1) / 2) * 48)
     end
-    st.gap(150)
+    st.gap(48 * math.ceil(#sliders / 2) + 6)
 
     tab.marks.profile = -st.y
     section(child, st, textFor("SECTION_PROFILE"))
@@ -951,6 +971,12 @@ buildShamanOptions = function(tab, child, st)
     C._copyDiagBtn = st.put(button(child, textFor("COPY_DIAG"), 200, function()
         C.OpenDiagnostic()
     end), 38)
+    -- A saved preference from an older profile must never expose developer controls.
+    if not ns.Dev then
+        child:SetHeight(-st.y + 12)
+        return
+    end
+
     local devBox, devTop, devH
     local function updateDevTools()
         local on = ns.db and ns.db.ground and ns.db.ground.showDevTools and true or false
@@ -970,7 +996,6 @@ buildShamanOptions = function(tab, child, st)
     devBox:SetPoint("TOPLEFT", child, "TOPLEFT", 0, st.y)
     devBox:SetWidth(CONTENT_W)
     local dst = stack(devBox)
-    dst.put(checkbox(devBox, textFor("RADIUS_CHECK"), "ground.radiusCheck", CONTENT_W - 8), 34)
     dst.put(label(devBox, "GameFontHighlightSmall", "muted", textFor("NAV_ANCHOR")), 20)
     C._navAnchor = dst.put(segmented(devBox, {
         { label = textFor("NAV_FIXED"), value = "fixed" },
@@ -1116,7 +1141,8 @@ function C.FirstRun()
         panel:Hide()
         if not C._firstStepShown then
             C._firstStepShown = true
-            ns.Notify(string.format(ns.L.FIRST_STEP, ns.L.CLASS.SHAMAN, ns.L.SHOW_TEST))
+            local class = ns.Tracker.Class() or "SHAMAN"
+            ns.Notify(string.format(L.FIRST_STEP, className(class)))
         end
     end, true)
     panel.accept:SetPoint("BOTTOMRIGHT", -28, 22)
@@ -1333,6 +1359,10 @@ local function build()
     -- closing the window ends "move the warning"
     window:HookScript("OnHide", function()
         C._languageMenu:Hide()
+        if ns.Notice.unlocked then
+            ns.Notice.SetUnlocked(false)
+            for _, ui in pairs(C._areaPages) do if ui.move then ui.move.caption:SetText(L.NOTICE_MOVE) end end
+        end
         if ns.Advisor and ns.Advisor.unlocked then
             ns.Advisor.SetUnlocked(false)
             if C._advisorMove then C._advisorMove.caption:SetText(L.ADVISOR_MOVE) end
@@ -1388,20 +1418,25 @@ local function build()
     end
     buildWelcome(pages.welcome)
     buildShaman(pages.shaman)
-    if pages.mage then buildPreview(pages.mage, "MAGE") end
-    if pages.hunter then buildPreview(pages.hunter, "HUNTER") end
+    for _, file in ipairs(C.CLASS_OPEN) do
+        if file ~= "SHAMAN" then buildAreas(pages[file:lower()], file) end
+    end
 
     -- footer
     local fl = hline(window, "line")
     fl:SetPoint("BOTTOMLEFT", SIDE + 1, 52)
     fl:SetPoint("BOTTOMRIGHT", -1, 52)
-    local test = button(window, textFor("SHOW_TEST"), 198, function()
-        local ok = ns.Tracker.ToggleTest()
-        if not ok then ns.Notify(L.TEST_NO_POSITION) end
-        ns.Radar.UpdateVisibility()
-        if C._updateStatus then C._updateStatus() end
-    end, true)
-    test:SetPoint("BOTTOMLEFT", SIDE + 16, 12)
+    if ns.Dev then
+        local test = button(window, textFor("SHOW_TEST"), 198, function()
+            local class = (C.currentTab or ""):upper()
+            local ok = ns.Tracker.ToggleTest(L.CLASS[class] and class or nil)
+            if not ok then ns.Notify(L.TEST_NO_POSITION) end
+            ns.Radar.UpdateVisibility()
+            if C._updateStatus then C._updateStatus() end
+        end, true)
+        test:SetPoint("BOTTOMLEFT", SIDE + 16, 12)
+        C._testBtn = test
+    end
     local restore, restoreUntil
     local function askAgain(on)
         restoreUntil = on and GetTime() + ns.RESTORE_WAIT or nil
@@ -1413,7 +1448,7 @@ local function build()
         if done then C.Refresh() end
     end)
     restore:SetPoint("BOTTOMRIGHT", -16, 12)
-    C._testBtn, C._restoreBtn, C._feedback = test, restore, buildFeedback()
+    C._restoreBtn, C._feedback = restore, buildFeedback()
 
     -- the status line follows the game while the window is open
     local acc = 0

@@ -112,6 +112,10 @@ function R.Start(arg, quiet)
         stamp = time and time() or nil, modes = {},
     }
     if not quiet then
+        -- Only a manual test in a beta can try the player's own position in a five-player dungeon.
+        if tostring(ns.version):find("beta", 1, true) and ns.Tracker.Class() == "SHAMAN" then
+            data.dungeon = { checks = 0, readable = 0 }
+        end
         data.columns = "t|dt|n|w|unitN|unitW|facing|zoom|flags|readX|readY|pinN|pinW|mode|how|yaw|pitch|dist|aim|drawnN|drawnW"
         data.frames = {}
         if ns.Camera then
@@ -162,6 +166,15 @@ end
 
 function R.Active() return ns.Recorder == R end
 
+function R.Dungeon()
+    return R.Active() and data and data.dungeon
+end
+
+-- No ground frames arrive while position is hidden. Finish on time even in that case.
+function R.CheckTime()
+    if R.Active() and GetTime() >= untilT then R.Stop("time") end
+end
+
 -- Removes stale automatic recordings and recordings older than MAX_AGE on login.
 function R.Cleanup()
     local old = AoEKingDB and AoEKingDB.diag
@@ -172,6 +185,81 @@ function R.Cleanup()
         if data == old then data = nil; ns.Recorder = nil end
         AoEKingDB.diag = nil
     end
+end
+
+-- ===== Diary of the casts (test versions only) =====
+-- The last casts of Strength of Earth (its bonus shows on you; another totem would end its watch): the way run just before, what the place was taken from, and
+-- where you were each time the bonus came or went. Everything is measured from the totem: no coordinates, no names.
+local CASTS, LOOKS, BEFORE = 14, 130, 2.5
+local entry, watched, looked, had, spoke
+
+local function look(t, has, left, pn, pw)
+    if #entry.looks >= LOOKS then return end
+    spoke = t
+    entry.looks[#entry.looks + 1] = string.format("%.2f %.2f %.2f %s %s", t - watched.created, pn - watched.n,
+        pw - watched.w, has == nil and "?" or has and "yes" or "no", left and string.format("%.1f", left) or "-")
+end
+
+local function watch()
+    if not watched then return end
+    local T, t = ns.Tracker, GetTime()
+    if T.active[watched.element] ~= watched or watched.moved or (watched.expires and t >= watched.expires) then
+        watched = nil
+        return
+    end
+    local pn, pw, map = T.PlayerPosition()
+    if not pn or map ~= watched.map then return end
+    local has, left = ns.RadiusCheck.HasBuff(watched.name)
+    local d = math.sqrt((pn - watched.n) ^ 2 + (pw - watched.w) ^ 2)
+    if has ~= had then
+        if looked then look(looked.t, had, nil, looked.n, looked.w) end -- where you still were without the news
+        look(t, has, left, pn, pw)
+        had = has
+    elseif t - spoke >= 1 and math.abs(d - (watched.radius or 0)) <= 8 then
+        look(t, has, left, pn, pw)
+    end
+    looked = looked or {}
+    looked.t, looked.n, looked.w = t, pn, pw
+end
+
+local function writeCast(reg, back, wait, why, how)
+    if reg.test or reg.key ~= "strength" or not reg.n or not why then return end
+    local list = type(AoEKingDB.casts) == "table" and AoEKingDB.casts or {}
+    AoEKingDB.casts = list
+    while #list >= CASTS do table.remove(list, 1) end
+    local _, home, world
+    if GetNetStats then _, _, home, world = GetNetStats() end
+    entry = { v = ns.version, key = clean(reg.key), radius = clean(reg.radius), back = clean(back), wait = clean(wait),
+        why = why, how = how, home = clean(home), world = clean(world), at = date and date("%H:%M:%S") or nil, way = {}, looks = {} }
+    list[#list + 1] = entry
+    -- s before now, place from the totem, facing; at each news for the server: why, how long before now, and
+    -- the later of the two beats
+    local t, i, last = GetTime(), 1, nil
+    local p = ns.Tracker.Kept(1)
+    while p and t - p.t <= BEFORE do
+        local told = p.told and p.told ~= last and string.format(" %s %.3f %.3f", tostring(p.why), t - p.told, t - (p.since or p.told)) or ""
+        last = p.told
+        entry.way[i] = string.format("%.3f %.2f %.2f %.3f%s", t - p.t, p.n - reg.n, p.w - reg.w, p.facing or -1, told)
+        i = i + 1
+        p = ns.Tracker.Kept(i)
+    end
+    watched, looked, spoke = reg, nil, t
+    had = "first"
+    watch()
+end
+
+-- On at login in a test version; any other version forgets what one of them left.
+local ticking
+function R.StartDiary()
+    if not tostring(ns.version):find("beta", 1, true) then
+        ns.Diary = nil
+        if AoEKingDB then AoEKingDB.casts = nil end
+        return
+    end
+    ns.Diary = writeCast
+    if ticking or not (C_Timer and C_Timer.NewTicker) then return end
+    ticking = true
+    C_Timer.NewTicker(0.1, function() if watched then ns.Safe("diary", watch) end end)
 end
 
 function R.Clear()
@@ -306,10 +394,9 @@ function R.Sample(base, onScreen, otherPlates, pn, pw)
             dist = round(dist, 2), radius = clean(reg.radius),
             left = reg.expires and round(reg.expires - t, 1) or "?" }
         -- does the player have this totem's buff right now? (true radius check)
-        if reg.name and AuraUtil and AuraUtil.FindAuraByName then
-            local buff = reg.name:gsub(" Totem.*$", "")
-            local ok, found = pcall(AuraUtil.FindAuraByName, buff, "player", "HELPFUL")
-            m.buff = ok and (found ~= nil) or "?"
+        if ns.RadiusCheck then
+            local ok, has, left = pcall(ns.RadiusCheck.HasBuff, reg.name)
+            if ok and has ~= nil then m.buff, m.buffLeft = has, left and round(left, 1) else m.buff = "?" end
         end
         local it = onScreen[e]
         if it and it.measured then

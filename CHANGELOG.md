@@ -1,5 +1,35 @@
 # AoE King – Changelog
 
+## 1.1.0.0 - 2026-12-30
+
+First public version since 1.0.0. It holds the unpublished 1.1.0 and 1.1.1-beta1 below, the test versions beta2 to beta4, and the fixes from the first recording of thrown items in the game.
+
+- **Nine classes and Misc.** (`Aim.lua`, `Keys.lua`, `Notice.lua`, `Reach.lua`, `Ready.lua`): circles for Consecration, Explosive and Frost Trap, Volley, Flare, Blizzard, Flamestrike, Rain of Fire, Inferno, Hurricane and Distract, a mark with the time left for Freezing and Immolation Trap, 35 thrown items, who is out of reach of an aura, a shout or a group heal, the pet that is too far, and a check before the pull for Hunter and Mage. Each class starts with its main helper only.
+- **The spot of an aimed spell is where the button is let go.** In a recording of a dynamite and a bomb, the game's targeting circle went away on the frame of the release, both times. The addon used the press, so a mouse or a character that moved during the click left the circle beside the area, and a button held for more than 0.25 s left no circle at all. Now both the press and the release are measured and the release counts. If the release cannot be measured, the press stays.
+- **Time in the air.** The speed of each thrown item comes from the client's tables (14 yd/s, 25 for four of them, none for Stratholme Holy Water), so the circle stays for 3 s after the blast at any distance.
+- **Sizes checked against the client's tables** of 1.60.1.71619: 61 spells and items agree. Stratholme Holy Water was wrong: its text says 10 yd, its effect has 5.
+- **Seen in the game:** totems, one dynamite (5 yd, thrown 16 yd) and one bomb (3 yd, thrown 21 yd). The other aimed spells use the same code with the client's sizes and are proven in simulation only.
+- **Edges only.** No fill on the ground, on nameplates or on the radar, and none left in old profiles. Four edge strengths replace the fill, outline and opacity settings.
+- **Player version without test tools.** `/aoe test`, `/aoe status`, `/aoe plates`, `/aoe record`, the test button, the developer box and the marker mode live in `Dev.lua`, which the package leaves out. A profile that had them on cannot bring them back. The map pin setting that lived there is back on "Automatic" for everyone: aimed circles need the pin, and the setting is gone.
+- **One chat notice for every class:** without a usable marker, the chat spoke of a totem's nameplate to a Mage as well. Classes with their own areas now read "Your areas are not on screen".
+- **Checks:** aimed throws are also tested with the camera and the character moving, at 15 to 144 pictures a second. The package refuses a translation that lost its letters: in the test versions, four languages had one such text.
+
+## 1.1.1-beta1 - 2026-12-29 (test version, not uploaded)
+
+- **Totems cast on the run, finer:** 1.1.0 took off the same 0.2 s from every cast, but how old the server's position is should change from cast to cast, from nothing to half a second. The addon now follows what the game tells the server: your position at a start, a stop, another key, a jump, a landing, a turn, and every half second in between. The totem is put near the last of those before the key. **Not proven in this game:** the rules come from packets of older clients measured by others. The three casts on the run on video and the recordings do not decide between them and a fixed delay, so a quarter of the place still comes from the average age (0.25 s). In simulation the mean error at a run falls from 0.8 to 0.4 yd if the rules hold; if the delay is something else it can be the larger one.
+- After a long straight run the beats may have slipped by a part of a picture each: the middle of the two possibilities is used. A key pressed right at a beat can still be half a second off. After a portal in the middle of a run the old rule is used until the next stop, key, jump or turn.
+- **Keys pressed before the last cooldown ended:** counted back by the time the answers have been taking.
+- **Test versions only:** a small diary of the last 14 casts of Strength of Earth (`AoEKingDB.casts`), all measured from the totem: no coordinates, no names. The public version never writes it.
+- Casts standing still are where they were in 1.1.0. What changed there: stopped less than 0.2 s before the key and off again at once (nearer now), and a key pressed too early while turning on the spot. `Camera.lua` and `Nav.lua` are the same files; Consecration cast on the run uses the same rule as the totems.
+
+## 1.1.0 - 2026-12-28 (test version, not uploaded)
+
+- **Totems cast on the run:** the circle, its icon and its timer were put 3 to 4 yards ahead of the totem, so you could stand inside the drawn circle without the Strength bonus. The game says "cast" only after the server answered, and the server had you further back. The addon now keeps your last positions, times each cast (`UNIT_SPELLCAST_SENT` to `UNIT_SPELLCAST_SUCCEEDED`) and uses the position the server had. A cast standing still, or right after a stop, is exactly at you, as before. In the recordings of 24 and 28 December the circle now agrees with the bonus in 6 of 6 observations (1.0.0: 4 of 6). On the run 1 to 2 yards can remain: the game does not say where it put the totem.
+- **Keys pressed before the last cooldown ended, slow and fast networks:** the game's own latency tells how long an answer may take.
+- **Paladin: Consecration.** 8 yards, all five ranks, for its 8 seconds, with its own tab, color and test area in the 6 languages. It uses the same position and camera as the totems. A Paladin's nameplate settings are left alone.
+- **Recording:** says whether the totem's bonus is there (yes, no, or hidden by the game); it always said "?" while the bonus was absent. It also stores the wait of each cast.
+- `Camera.lua` and `Nav.lua` are unchanged: the marker in front of you works as in 1.0.0.
+
 ## 1.0.0 - 2026-12-26
 
 - **First stable 1.0.0 release for WoW Forever (`1.60.1`, Interface `16001`)!** Shaman ground circles, cleansing advisor, top-down radar, 6 languages, 3 themes, and the experimental purple campfire visual filter are ready. **More class updates are coming soon** in upcoming updates.
@@ -188,20 +218,20 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 - The technical options (map pin, radar, profile, recording) open from the gear next to the close button;
   clicking the gear again goes back to the tab you were on. Old names (/aoe config totems) still work.
 
-## 0.4.28 – 2026-12-13 (developer build, tested live in Jader's game)
+## 0.4.28 – 2026-12-13 (developer build, tested live in the owner's game)
 ### The camera from the navigation marker, with a still pin ("micro marker")
 - The marker now visits 7 points within 1.5 yd of one of your totems. On the minimap the pin moves about one
   pixel (3 yd), and only while the camera moves; a still camera parks it. Each reading is a different exact
   ground point, so the whole camera is fitted: turn, tilt, real distance (walls, trees) and aim height.
 - Live check (new `/aoe pin edge 20`): now and then the marker goes to a point ON the area's edge, 20 yd away,
   and the game's own screen position is compared with the drawn circle. That reading is never used in the fit.
-  Results in Jader's game (Un'Goro, zoom 39): still camera 0.06-0.3 px; slow orbit 1-3 px while dragging;
+  Results in the owner's game (Un'Goro, zoom 39): still camera 0.06-0.3 px; slow orbit 1-3 px while dragging;
   mouse-wheel zoom 1-2.5 px for half a second; reading noise 0.01 px.
 - Camera moving by itself (the game easing it back out after a tree): a distance rate is fitted on the short
   window, and the long still window is used only while nothing moved. Live: 10 px for half a second (was 23 px
   for a second and a half).
 ### Fixed
-- The circle shook while the camera drifted slowly (Jader's 12:04 video, measured frame by frame against the
+- The circle shook while the camera drifted slowly (the owner's 12:04 video, measured frame by frame against the
   ground: it stood still, then jumped). The parked marker point sits next to the camera's pivot, where a turn
   barely moves it, so its 0.75 px tolerance let the circle's edge drift up to 30 px before anything moved.
   The tolerance now follows the lever (0.5 px at the edge) and the readings' noise, a slowly drifting camera
@@ -211,7 +241,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   login if the same totem is still up (same slot and start time).
 - In nav mode the totems' names and bars came back every frame (the drawing gave the plate's look back right
   after hiding it). They stay hidden now, and come back when the area goes.
-- A camera hold whose "Stop" never comes (Jader's mouse wheel calls MoveViewOutStart only) counted as camera
+- A camera hold whose "Stop" never comes (the owner's mouse wheel calls MoveViewOutStart only) counted as camera
   input forever. Mouse buttons are now asked directly; a view key counts for 1 s.
 - After a parked camera moved, one point next to the camera's pivot was solved alone (up to 80 px off). The
   last camera is held for the 2-3 frames until there are 3 new points.
@@ -220,7 +250,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   `/aoe pin micro <yd>|on|off`, `/aoe pin why` (why nothing is drawn).
 
 ## 0.4.19 - 0.4.27 – 2026-12-13 (developer builds, summary)
-- 0.4.19-0.4.21: probes and recordings of the tracker in Jader's game.
+- 0.4.19-0.4.21: probes and recordings of the tracker in the owner's game.
 - 0.4.22-0.4.25: the area drawn on the totem's own nameplate (disc + ring in a neutral color, totem icon framed
   in the element's color), names and bars of the totem plates hidden.
 - 0.4.23: still pin on one totem (navAnchor "fixed"), camera from that one point.
@@ -254,7 +284,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   Forever, so the navigation marker stays the method.
 
 ## 0.4.16 – 2026-12-12
-### Fixed (Jader's 0.4.15 test, Temple of Zin-Malor, and his minimap video)
+### Fixed (the owner's 0.4.15 test, Temple of Zin-Malor, and a minimap video)
 - My totems are now drawn where their ground is whenever the camera comes from the marker. Until now, a totem
   whose nameplate was on screen was hung on that nameplate, placed with a guessed plate height (2.5 yd for every
   totem). The real height is unknown and cannot be measured on Forever, so the circle sat off by about 40 px per
@@ -304,7 +334,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 
 ## 0.4.14 – 2026-12-12
 ### Changed – camera tracker measured in the real client
-- `/aoe probe` in Jader's client (Azshara, 103 fps, 854 readings): the marker shows a moved waypoint one frame
+- `/aoe probe` in the owner's client (Azshara, 103 fps, 854 readings): the marker shows a moved waypoint one frame
   later but with the CURRENT frame's camera; the camera model fits to 0.92 px over 298 points; field of view
   0.598 x cameraFov; the camera aims 2.25 yd above a Tauren's feet (the addon used 1.8 for everybody).
   Replayed on the same readings, the old one-point solve was 52 px median / 220–470 px worst on a 20 yd circle.
@@ -323,7 +353,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 ## 0.4.13 – 2026-12-12 (measurement build)
 ### Changed
 - Outline: thin lines of a fixed 1.5 px along the projected circle (Line objects), instead of a stretched
-  ring texture that got thick on big areas (Jader 18:18). Verified: every segment end lies on the true circle
+  ring texture that got thick on big areas (owner, 18:18). Verified: every segment end lies on the true circle
   (< 0.05 yd) in the simulator.
 ### Added
 - `/aoe probe` (developer measurement, ~36 s, out of combat, stand still): the addon moves the camera by itself
@@ -332,9 +362,9 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   fit the real camera from it: marker lag, field of view factor, camera aim height, real distance (walls and
   roofs) and the motion every frame. The camera goes back to where it was (saved view 5).
 
-## 0.4.12 – 2026-12-12 (test build for Jader)
+## 0.4.12 – 2026-12-12 (test build for the owner)
 ### Changed
-- New settings window (layout B chosen by Jader): side menu with 3 tabs – General (master switch with a live
+- New settings window (layout B chosen by the owner): side menu with 3 tabs – General (master switch with a live
   status line, fill, outline, icon, time, party, element colors), Totems (color AND size of each totem;
   right click on a color goes back to the element color) and Advanced (experimental, drawing, radar,
   profile, recording; scrolls). 3 themes picked at the bottom of the menu, saved in the profile:
@@ -350,7 +380,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   bounds within 5 yd the measured size replaces the Classic table value when they differ by 3 yd or more.
   A size set by hand is never changed. Slow pulses or a lingering buff never give a wrong size.
 - Per-totem colors (`totemColors`, exported with the profile).
-### Removed (Jader)
+### Removed (owner's request)
 - The circle around you (`/aoe self`, its key binding and settings).
 - Manual marks (`/aoe mark`, `/aoe unmark`, "Mark here", key bindings, settings).
 - The calibration assistant (`/aoe calibrate`) and the old calibration knobs in the window.
@@ -360,7 +390,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 
 ## 0.4.11 – 2026-12-12
 ### Fixed
-- The circle could suddenly change its angle (Jader, 11:06): when the navigation marker was lost for a moment
+- The circle could suddenly change its angle (owner, 11:06): when the navigation marker was lost for a moment
   (moved back to the middle of the view, combat, world map), the shape fell back to the tilt SETTING.
   Now a loss of up to 0.35 s is bridged with the last real camera, even while dragging, and longer losses
   use the last real camera (pitch and its angle to your facing) instead of the setting.
@@ -385,7 +415,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 ## 0.4.9 – 2026-12-12
 ### Fixed
 - Far totems' circles were far too small: 0.4.8 used the saved-view camera distance even when it was
-  a stale value (26–39 yd) while the real camera was ~10–17 yd away (Jader's video, 09:36).
+  a stale value (26–39 yd) while the real camera was ~10–17 yd away (the owner's video, 09:36).
   Saved-view values are now used only after they are seen changing; until then GetCameraZoom and
   the tilt setting are used.
 ### Changed
@@ -439,7 +469,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 ## 0.4.2 – 2026-12-12
 ### Fixed (the real cause)
 - On Forever the game refuses to measure nameplates: `NamePlate:GetCenter()` raises "Can't measure
-  restricted regions" (found in Jader's own error log). The update stopped mid-frame and the areas
+  restricted regions" (found in the owner's error log). The update stopped mid-frame and the areas
   stayed where they were on the screen, so they followed the camera.
 - Each area now lives in a box that is a child of its totem's nameplate (allowed): the game moves it
   with the totem. Measuring is tried once per plate under pcall and used only if the game allows it.

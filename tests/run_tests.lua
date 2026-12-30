@@ -57,7 +57,7 @@ local SPELLS = {
 local ns
 local function setup(opts)
     opts = opts or {}
-    M.time, M.combat, M.instance, M.raid = 100, false, false, false
+    M.time, M.combat, M.instance, M.instanceType, M.raid = 100, false, false, nil, false
     M.positions = { player = { 0, 0, 1 } }
     M.facing = 0
     M.totems, M.multicast, M.group, M.printed, M.frames, M.tickers = {}, {}, {}, {}, {}, {}
@@ -81,7 +81,14 @@ local function setup(opts)
     if opts.realm ~= nil then GetRealmName = function() return opts.realm end end
     if opts.normalized then GetNormalizedRealmName = function() return opts.normalized end end
     if opts.userPin then M.userPin = opts.userPin end -- the game keeps the map pin across a /reload
-    ns = M.Load(".", files)
+    local modules = files
+    if opts.playerBuild then
+        modules = {}
+        for _, name in ipairs(files) do
+            if name ~= "Dev.lua" and name ~= "Probe.lua" then modules[#modules + 1] = name end
+        end
+    end
+    ns = M.Load(".", modules)
     M.FireEvent("PLAYER_LOGIN")
     -- most scenarios place totems at exact spots; the spawn offset has its own tests
     if not opts.spawn then ns.db.ground.spawnOffset = false end
@@ -95,14 +102,13 @@ end
 local function radar() return ns.Radar.Frame() end
 local function visibleCount(d)
     local n = 0
-    for i = 1, 16 do if d.fillTexture[i]:IsShown() then n = n + 1 end end
-    if d.disc and d.disc:IsShown() then n = n + 1 end -- 0.4.22: one disc on a nameplate
-    -- 0.4.23: a fill below 1.5% is not drawn; the outline alone is the area
-    for _, ln in ipairs(d.lines or {}) do if ln:IsShown() then n = n + 1 break end end
+    if d.ring and d.ring:IsShown() then n = n + 1 end
+    for _, ln in ipairs(d.lines or {}) do if ln:IsShown() then n = n + 1 end end
     return n
 end
 local function firstVisible(d)
-    for i = 1, 16 do if d.fillTexture[i]:IsShown() then return d.fillTexture[i] end end
+    if d.ring and d.ring:IsShown() then return d.ring end
+    for _, ln in ipairs(d.lines or {}) do if ln:IsShown() then return ln end end
 end
 local function cast(slot, id, start, duration)
     M.totems[slot] = { name = SPELLS[id].name, start = start or M.time, duration = duration or 120, icon = SPELLS[id].icon, id = id }
@@ -206,7 +212,7 @@ test("login: v0.3 profile (Portuguese keys) is migrated", function()
     eq(ns.db.radii.magma, nil, "0.4.30: sizes are read from the spells")
     eq(ns.db.ground.enabled, false)
     eq(ns.db.ground.tilt, 50)
-    near(ns.db.ground.opacity, 0.05, 1e-9, "opacity snapped to a level")
+    near(ns.db.ground.opacity, 0.03, 1e-9, "opacity snapped to a level")
     eq(ns.db.ground.radiusScale, nil, "old global scale dropped")
     eq(ns.db.ground.estilo, nil)
     eq(ns.db.minimap.hide, true)
@@ -260,14 +266,14 @@ test("radar: walking 10 yd north puts the totem 10 yd below", function()
     local a = ns.Radar._areas[2]
     truthy(a, "area drawn")
     local ppy = (220 / 2) / 40
-    local p = a.fillTexture._lastPoint
+    local p = a.outline._lastPoint
     near(p[4], 0, 1e-9, "x") near(p[5], -10 * ppy, 1e-9, "y")
-    near(a.fillTexture._w, 40 * ppy, 1e-9, "diameter")
+    near(a.outline._w, 40 * ppy, 1e-9, "diameter")
     local txt = ns.Radar._lines[1].text._text
     truthy(txt:find("inside"), "legend: " .. tostring(txt))
     M.positions.player = { 80, 20, 1 } -- 30 yd away, radius 20
     M.Update(radar(), 0.1)
-    truthy(a.outline._color[4] < 1, "fainter outline")
+    eq(a.outline._color[4], 0.60, "constant border")
     truthy(ns.Radar._lines[1].text._text:find("outside"), "legend says outside")
 end)
 
@@ -352,7 +358,7 @@ test("instance: hidden position shows the warning and keeps the legend", functio
     M.Advance(0.2)
     M.Update(radar(), 0.1)
     eq(ns.Radar._warning:IsShown(), true)
-    eq(ns.Radar._areas[2].fillTexture:IsShown(), false)
+    eq(ns.Radar._areas[2].outline:IsShown(), false)
     eq(ns.Radar._lines[1]:IsShown(), true)
     eq(#ns.log, 0)
 end)
@@ -366,6 +372,64 @@ test("map change clears totems from the old map", function()
 end)
 
 -- 4. Commands --------------------------------------------------------------
+test("player build: real Shaman totems still work without the test command or controls", function()
+    setup({ playerBuild = true })
+    ns.Config.Open("shaman")
+    eq(ns.Config._testBtn, nil)
+    eq(ns.Config._showDevTools, nil)
+    cast(2, 8160)
+    local real = ns.Tracker.active[2]
+    truthy(real and not real.test)
+    SlashCmdList.AOEKING("TeSt")
+    eq(ns.Tracker.active[2], real)
+    for _, reg in pairs(ns.Tracker.active) do truthy(not reg.test) end
+    eq(#ns.log, 0)
+end)
+
+test("player build: reload with old developer settings keeps the saved recording and blocks hidden profile edits", function()
+    setup()
+    ns.db.ground.autoRecord, ns.db.ground.showDevTools, ns.db.ground.navAnchor = true, true, "free"
+    local kept = { auto = false, stamp = time(), samples = {} }
+    AoEKingDB.diag = kept
+    setup({ playerBuild = true, db = AoEKingDB })
+    M.FireEvent("PLAYER_ENTERING_WORLD")
+    ns.Config.Open("advanced")
+    eq(ns.Config._devBox, nil)
+    eq(ns.Config._navAnchor, nil)
+    eq(ns.Diary, nil)
+    eq(ns.Recorder, nil)
+    for _, action in ipairs({ "record clear", "record 30", "test", "status", "plates" }) do
+        SlashCmdList.AOEKING(action)
+        eq(AoEKingDB.diag, kept)
+    end
+    local export = ns.Profile.Export()
+    for _, key in ipairs({ "autoRecord", "showDevTools", "navAnchor" }) do
+        truthy(not export:find("ground." .. key, 1, true))
+    end
+    local ok, count = ns.Profile.Import("AOEK2:ground.navAnchor='off;ground.autoRecord=n;ground.showDevTools=n;ground.enabled=n")
+    truthy(ok) eq(count, 1)
+    eq(ns.db.ground.enabled, false)
+    eq(ns.db.ground.navAnchor, "free")
+    eq(ns.db.ground.autoRecord, true)
+    eq(ns.db.ground.showDevTools, true)
+    eq(#ns.log, 0)
+end)
+
+test("player build: welcome points each class to its own tab", function()
+    setup({ playerBuild = true })
+    for _, class in ipairs(ns.Config.CLASS_OPEN) do
+        if class ~= "MISC" then
+            UnitClass = function() return class, class end
+            ns.Config._firstStepShown, ns.Config._noticeDismissed, ns.Config._notice = nil, nil, nil
+            M.FireEvent("PLAYER_ENTERING_WORLD")
+            M.printed = {}
+            ns.Config._notice.accept:Click()
+            truthy(table.concat(M.printed, " "):find(ns.L.FIRST_STEP:format(ns.L.CLASS[class]), 1, true), class)
+        end
+    end
+    eq(#ns.log, 0)
+end)
+
 test("/aoe test toggles 4 test totems", function()
     setup({ radar = true })
     SlashCmdList.AOEKING("test")
@@ -443,15 +507,17 @@ test("group: a member shows as a dot in their class color", function()
 end)
 
 -- 6. Settings --------------------------------------------------------------
-test("settings: radar size slider", function()
+test("settings: keep existing radar dimensions without manual size or range controls", function()
     setup({ radar = true })
+    ns.db.size, ns.db.range = 300, 48
+    ns.Radar.ApplyConfig()
     SlashCmdList.AOEKING("config")
     truthy(AoEKingConfig and AoEKingConfig:IsShown(), "window open")
-    local target
-    for _, f in ipairs(M.frames) do if f._type == "Slider" and f._min == 120 then target = f end end
-    truthy(target, "size slider")
-    target:SetValue(301)
-    eq(ns.db.size, 300, "rounded to the step of 10")
+    for _, f in ipairs(M.frames) do
+        if f._type == "Slider" then truthy(f._min ~= 120 and f._min ~= 15, "manual size or range control") end
+    end
+    eq(ns.db.size, 300)
+    eq(ns.db.range, 48)
     eq(radar()._w, 300)
 end)
 
@@ -470,7 +536,7 @@ test("beta2 welcome, appearance controls and language picker use separate contai
     eq(AoEKingConfig:GetHeight(), 736)
     eq(C._pages.welcome.art._texture, "Interface\\AddOns\\AoEKing\\Media\\campfire.jpg")
     near(C._pages.welcome.art:GetWidth()/C._pages.welcome.art:GetHeight(), 16/9, 0.001)
-    eq(C._fill._parent, C._pages.shaman.scroll.child)
+    eq(C._edge._parent, C._pages.shaman.scroll.child)
     eq(C._testBtn:IsShown(), false)
     truthy(C._cinema:IsShown() and C._feedback:IsShown())
     eq(C._languageMenu:IsShown(), false)
@@ -566,30 +632,31 @@ test("settings: Welcome + class tabs, every option in the Shaman tab, ESC closes
     eq(#ns.log, 0, table.concat(ns.log, " | "))
 end)
 
-test("settings beta10: only the Shaman tab opens, every other class is listed 'coming soon'", function()
+test("settings: every class and Misc open from the sidebar and chat", function()
     setup()
     SlashCmdList.AOEKING("config")
     local C = ns.Config
     C._nav.shaman:Click()
     eq(C.currentTab, "shaman")
     truthy(C._pages.shaman:IsShown() and not C._nav.shaman.soon, "Shaman page shown")
-    for _, f in ipairs({ "MAGE", "HUNTER", "WARRIOR", "PALADIN", "ROGUE", "PRIEST", "WARLOCK", "DRUID" }) do
+    for _, f in ipairs({ "PALADIN", "MAGE", "HUNTER", "WARRIOR", "ROGUE", "PRIEST", "WARLOCK", "DRUID", "MISC" }) do
         local b = C._nav[f:lower()]
-        truthy(b and b.soon, f .. " listed as coming soon")
-        eq(b.tag._text, "coming soon")
+        truthy(b and not b.soon, f .. " available")
         b:Click()
-        eq(C.currentTab, "shaman", f .. " does not open anything")
+        eq(C.currentTab, f:lower(), f .. " opens from the sidebar")
+        C._nav.shaman:Click()
         SlashCmdList.AOEKING("config " .. f:lower())
-        eq(C.currentTab, "shaman", f .. " does not open from the chat")
-        eq(C._pages[f:lower()], nil, "no page for " .. f)
+        eq(C.currentTab, f:lower(), f .. " opens from the chat")
+        truthy(C._pages[f:lower()]:IsShown(), "page for " .. f)
     end
     eq(C._nav.warlock.caption, "Warlock", "class names from the game, or ours")
     -- every language has the texts
     for loc, t in pairs(ns.LOCALES) do
-        truthy(t.COMING_SOON and t.PLAN and #t.PLAN.MAGE == 4 and #t.PLAN.HUNTER == 4 and t.CLASS.DRUID, loc .. " complete")
+        for _, f in ipairs(C.CLASS_OPEN) do truthy(t.CLASS[f], loc .. " " .. f) end
+        truthy(t.HELP_READY.MAGE and t.HELP_READY.HUNTER and t.THROWN_ITEMS and t.AIM_HINT and t.TRAP_HINT, loc .. " complete")
     end
     -- the buttons fit the side menu above the theme picker
-    local last = C._nav.druid
+    local last = C._nav.misc
     truthy(-last._points[1][3] + 38 < AoEKingConfig:GetHeight() - 158, "class list clears the theme block (" .. tostring(last._points[1][3]) .. ")")
     eq(#ns.log, 0, table.concat(ns.log, " | "))
 end)
@@ -608,7 +675,7 @@ test("settings beta20: definitive non-Christmas pictures and icons on every date
         for _, key in ipairs({ "welcome", "shaman", "mage", "hunter", "warrior", "paladin", "rogue", "priest", "warlock", "druid" }) do
             eq(C._nav[key].icon._texture, media .. "icon-" .. key, day)
         end
-        eq(C._nav.mage.icon._calls.SetDesaturated[1], true, day)
+        eq(C._nav.mage.icon._calls.SetDesaturated, nil, day)
         eq(#ns.log, 0, table.concat(ns.log, " | "))
     end
     M.today = nil
@@ -637,18 +704,18 @@ test("settings: the 3 themes repaint the window and the choice is saved in the p
     eq(#ns.log, 0, table.concat(ns.log, " | "))
 end)
 
-test("settings: fill has 4 named levels and no percentages", function()
+test("settings: border has 4 named levels and no percentages", function()
     setup()
     SlashCmdList.AOEKING("config")
-    local b = ns.Config._fill.buttons
+    local b = ns.Config._edge.buttons
     eq(#b, 4)
     local names = {}
     for i, x in ipairs(b) do
         names[i] = x.text._text
         truthy(not x.text._text:find("%%"), "no percent in " .. x.text._text)
     end
-    eq(table.concat(names, ","), "Light,Medium,High,Very high")
-    for i, v in ipairs({ 0.02, 0.03, 0.04, 0.05 }) do
+    eq(table.concat(names, ","), "Light,Medium,High,Very High")
+    for i, v in ipairs({ 0.01, 0.02, 0.025, 0.03 }) do
         b[i]:Click()
         near(ns.db.ground.opacity, v, 1e-9)
     end
@@ -794,9 +861,13 @@ test("settings: element color pick changes the element and cancel restores it", 
     truthy(swatch, "color swatch")
     swatch:Click()
     truthy(M.colorInfo, "picker open")
+    local strength = ns.db.ground.opacity
+    eq(M.colorInfo.hasOpacity, false)
+    eq(M.colorInfo.opacityFunc, nil)
     M.pickedColor = { 0.1, 0.2, 0.3, 0.4 }
     M.colorInfo.swatchFunc()
-    near(ns.db.colors[1][1], 0.1) near(ns.db.colors[1][4], 0.4)
+    near(ns.db.colors[1][1], 0.1) eq(ns.db.colors[1][4], 1)
+    eq(ns.db.ground.opacity, strength)
     M.colorInfo.cancelFunc()
     near(ns.db.colors[1][1], before[1])
 end)
@@ -884,25 +955,24 @@ local function groundWith(tn, tw, zoom)
     return ns.Ground._drawings.e2, plate
 end
 
--- largest distance between a drawn corner and the real projected corner
-local function maxError(d, tn, tw, radius)
-    local cells = ns.Ground.Grid(trueCam(), tn, tw, radius or 20, 4)
-    local worst = 0
-    for i, c in ipairs(cells) do
-        local tex = d.fillTexture[i]
-        if c and tex:IsShown() then
-            local p = tex._lastPoint
-            local x0, y0 = p[4], p[5]
-            local v = tex._vert
-            local ll = { x0 + v[2][1], (y0 - 1) + v[2][2] }
-            local ur = { x0 + 1 + v[3][1], y0 + v[3][2] }
-            local lr = { x0 + 1 + v[4][1], (y0 - 1) + v[4][2] }
-            for _, pair in ipairs({ { { x0, y0 }, c.ul }, { ll, c.ll }, { ur, c.ur }, { lr, c.lr } }) do
-                local e = math.sqrt((pair[1][1] - pair[2][1]) ^ 2 + (pair[1][2] - pair[2][2]) ^ 2)
-                if e > worst then worst = e end
+-- Compare the actual segment endpoints with the independently known camera.
+local function maxError(d, tn, tw, radius, camera, ox, oy)
+    local worst, checked = 0, 0
+    camera, radius = camera or trueCam(), radius or 20
+    for i, line in ipairs(d.lines) do
+        if line:IsShown() then
+            for j, point in ipairs({ line._start, line._end }) do
+                local angle = 2 * math.pi * (i + j - 2) / #d.lines
+                local x, y = ns.Ground.Project(camera, tn + radius * math.cos(angle), tw + radius * math.sin(angle), 0)
+                if x then
+                    local dx, dy = x - point[1] - (ox or 0), y - point[2] - (oy or 0)
+                    worst = math.max(worst, math.sqrt(dx * dx + dy * dy))
+                    checked = checked + 1
+                end
             end
         end
     end
+    truthy(checked > 0, "no edge to measure")
     return worst
 end
 
@@ -1304,14 +1374,14 @@ end)
 test("profile: 0.4.1 turns the facing estimate off once", function()
     setup({ db = { version = 4, profiles = { ["Muumuu - Nightslayer"] = { ground = { estimate = true } } } } })
     eq(ns.db.ground.estimate, false)
-    eq(AoEKingDB.version, 12)
+    eq(AoEKingDB.version, 13)
 end)
 
 test("profile: 0.4.25 drops the totem-icon fill left by the 01:08 test (neutral color only)", function()
     setup({ db = { version = 9, profiles = { ["Muumuu - Nightslayer"] = { ground = { discTexture = "icon", iconOpacity = 0.22 } } } } })
     eq(ns.db.ground.discTexture, nil)
     eq(ns.db.ground.iconOpacity, nil)
-    eq(AoEKingDB.version, 12)
+    eq(AoEKingDB.version, 13)
 end)
 
 
@@ -1373,16 +1443,13 @@ test("0.4.22 plate style: no marker by default; ONE transparent disc + ring on t
     C_Map.SetUserWaypoint = orig
     eq(places, 0, "no marker placed (no pin on the minimap)")
     eq(d.box._calls.SetParent[1], plate)
-    truthy(d.disc and d.disc:IsShown(), "disc shown") truthy(d.ring:IsShown(), "ring shown")
-    for i = 1, 16 do eq(d.fillTexture[i]:IsShown(), false) end
+    eq(d.disc, nil)
+    eq(d.fillTexture, nil)
+    truthy(d.ring:IsShown(), "ring shown")
     for _, ln in ipairs(d.lines) do eq(ln:IsShown(), false) end
-    eq(d.disc._lastPoint[2], d.box)
-    -- 0.4.22: the totem's own icon, cut round, laid flat (01:08)
-    -- 0.4.25: a neutral fill, never the totem's icon (08:59)
-    truthy(tostring(d.disc._texture):find("disc"), "the plain disc, not the icon: " .. tostring(d.disc._texture))
-    local nc = ns.Ground.NEUTRAL
-    near(d.disc._color[1], nc[1], 1e-6) near(d.disc._color[2], nc[2], 1e-6) near(d.disc._color[3], nc[3], 1e-6)
-    truthy(d.disc._color[4] <= 0.1, "very transparent fill: " .. d.disc._color[4])
+    eq(d.ring._lastPoint[2], d.box)
+    truthy(tostring(d.ring._texture):find("ring"))
+    eq(d.ring._color[4], 0.60)
     -- with the model camera equal to the real one, the disc covers the real ground circle
     local r = 8 -- Magma Totem
     local minx, maxx, miny, maxy = 1e9, -1e9, 1e9, -1e9
@@ -1392,8 +1459,8 @@ test("0.4.22 plate style: no marker by default; ONE transparent disc + ring on t
         minx, maxx, miny, maxy = math.min(minx, x), math.max(maxx, x), math.min(miny, y), math.max(maxy, y)
     end
     local px, py = ns.Ground.Project(trueCam(), 12, 4, ns.db.ground.plateHeight) -- the plate's center
-    local w, h = d.disc._w, d.disc._h
-    local cx, cy = px + d.disc._lastPoint[4], py + d.disc._lastPoint[5]
+    local w, h = d.ring._w, d.ring._h
+    local cx, cy = px + d.ring._lastPoint[4], py + d.ring._lastPoint[5]
     near(w / (maxx - minx), 1, 0.06, "width vs the real circle")
     near(h / (maxy - miny), 1, 0.06, "height vs the real circle")
     near(cx, (minx + maxx) / 2, 3, "center x") near(cy, (miny + maxy) / 2, 3, "center y")
@@ -1403,7 +1470,7 @@ test("0.4.22 plate style: no marker by default; ONE transparent disc + ring on t
     truthy(ns.Ground.calls - c0 <= 2, "only the timer text changes with a still camera: " .. (ns.Ground.calls - c0))
     M.zoom = 30
     M.Update(AoEKingGround, 1 / 30)
-    truthy(d.disc._w < w * 0.75, string.format("zoom 15 -> 30: %.0f -> %.0f px", w, d.disc._w))
+    truthy(d.ring._w < w * 0.75, string.format("zoom 15 -> 30: %.0f -> %.0f px", w, d.ring._w))
 end)
 
 test("0.4.22 performance: a totem on its nameplate, camera turning every frame", function()
@@ -1538,18 +1605,7 @@ test("forever: the real camera from SaveView(5) (cameraPitchE/DistanceE) shapes 
         plate._cx, plate._cy = x, y
         M.Update(AoEKingGround, 0.1)
         d = ns.Ground._drawings.e1
-        -- every warped corner, made absolute from the plate, against the true ground circle
-        local cells = ns.Ground.Grid(trueCam(zoom), 12, 4, ns.Tracker.active[1].radius, 4)
-        local worst = 0
-        for i, cell in ipairs(cells) do
-            local tex = d.fillTexture[i]
-            if cell and tex:IsShown() then
-                local p = tex._lastPoint
-                local ax, ay = x + p[4], y + p[5]
-                local e = math.sqrt((ax - cell.ul[1]) ^ 2 + (ay - cell.ul[2]) ^ 2)
-                if e > worst then worst = e end
-            end
-        end
+        local worst = maxError(d, 12, 4, ns.Tracker.active[1].radius, trueCam(zoom), x, y)
         TRUTH.pitch = savedP
         truthy(worst < 0.5, string.format("tilt %d zoom %d: %.2f px off", pitchDeg, zoom, worst))
         truthy(ns.Ground._mode:find("attached%+") ~= nil, "live mode: " .. tostring(ns.Ground._mode))
@@ -1577,14 +1633,7 @@ test("forever: a saved-view camera that never changes is ignored (stale values m
     local x, y = ns.Ground.Project(trueCam(), 12, 4, ns.db.ground.plateHeight)
     plate._cx, plate._cy = x, y
     M.Update(AoEKingGround, 0.1)
-    local e = 0
-    local cells = ns.Ground.Grid(trueCam(), 12, 4, ns.Tracker.active[1].radius, 4)
-    for i, cell in ipairs(cells) do
-        if cell and d.fillTexture[i]:IsShown() then
-            local p = d.fillTexture[i]._lastPoint
-            e = math.max(e, math.sqrt((x + p[4] - cell.ul[1]) ^ 2 + (y + p[5] - cell.ul[2]) ^ 2))
-        end
-    end
+    local e = maxError(d, 12, 4, ns.Tracker.active[1].radius, trueCam(), x, y)
     truthy(e < 1, string.format("uses zoom and tilt, not the stale values (%.1f px)", e))
 end)
 
@@ -1736,7 +1785,7 @@ test("tracker: under a roof (camera pushed to 60% of the zoom) the real distance
         local e, n = outlineError(d, 6, 2, 20)
         out(string.format("        roof (real distance 15 yd, zoom 25): %.2f px, distance found %.3f yd", e, ns.Track.state.dist))
         truthy(n > 12 and e < 1.5, string.format("outline %.2f px from the real circle (%d points)", e, n))
-        truthy(maxError(d, 6, 2, 20) < 1.5, "fill on the ground")
+        truthy(maxError(d, 6, 2, 20) < 1.5, "edge on the ground")
     end)
     trackerRestore(saved)
     if not ok then error(err, 0) end
@@ -1893,7 +1942,7 @@ test("0.4.16 nav: my totem is drawn on its ground even with its nameplate on scr
     if not ok then error(err, 0) end
 end)
 
-test("0.4.16 drawing: outline lines and fill pieces do not snap to whole pixels (no shimmer)", function()
+test("0.4.16 drawing: outline lines do not snap to whole pixels (no shimmer)", function()
     local saved = { TRUTH.yaw, TRUTH.pitch }
     local ok, err = pcall(function()
         trackerSetup({ zoom = 20, pitch = 33 })
@@ -1901,7 +1950,7 @@ test("0.4.16 drawing: outline lines and fill pieces do not snap to whole pixels 
         local d = ns.Ground._drawings.e2
         truthy(d and #d.lines > 0, "drawing exists")
         for _, ln in ipairs(d.lines) do eq(ln._snap, false) eq(ln._texelBias, 0) end
-        for _, t in ipairs(d.fillTexture) do eq(t._snap, false) eq(t._texelBias, 0) end
+        eq(d.fillTexture, nil)
     end)
     trackerRestore(saved)
     if not ok then error(err, 0) end
@@ -2336,9 +2385,9 @@ test("0.4.24/0.4.27 nameplate technique: the plate stretched to the area, at the
         local d = ns.Ground._drawings.e2
         eq(d.attached, plate, "on the plate")
         eq(plate.UnitFrame._alpha, 0, "the plate's own look hidden")
-        truthy(d.disc and d.disc:IsShown(), "ellipse shown")
+        truthy(d.ring and d.ring:IsShown(), "ellipse shown")
         for _, ln in ipairs(d.lines) do eq(ln:IsShown(), false) end
-        for i = 1, 16 do eq(d.fillTexture[i]:IsShown(), false) end
+        eq(d.fillTexture, nil)
         -- 0.4.27: the ellipse is the circle on the GROUND at the totem's feet (altitude zero), hung on the plate
         local minx, maxx, miny, maxy = 1e9, -1e9, 1e9, -1e9
         for k = 0, 71 do
@@ -2347,12 +2396,12 @@ test("0.4.24/0.4.27 nameplate technique: the plate stretched to the area, at the
             minx, maxx, miny, maxy = math.min(minx, rx), math.max(maxx, rx), math.min(miny, ry), math.max(maxy, ry)
         end
         local dy = ns.db.ground.plateOffsetPx or 0
-        local ex, ey = plate._cx + d.disc._lastPoint[4], plate._cy + d.disc._lastPoint[5] + dy
+        local ex, ey = plate._cx + d.ring._lastPoint[4], plate._cy + d.ring._lastPoint[5] + dy
         local b = ns.Ground._lastBase
         out(string.format("        model yaw %.4f pitch %.4f zoom %.3f target %.3f | true yaw %.4f pitch %.4f; ellipse %.1f,%.1f vs %.1f,%.1f",
             b.yaw, b.pitch, b.zoom, b.target or -1, TRUTH.yaw, TRUTH.pitch, ex, ey, (minx + maxx) / 2, (miny + maxy) / 2))
         near(ex, (minx + maxx) / 2, 2, "center x") near(ey, (miny + maxy) / 2, 2, "center y")
-        near(d.disc._w / (maxx - minx), 1, 0.05, "width") near(d.disc._h / (maxy - miny), 1, 0.05, "height")
+        near(d.ring._w / (maxx - minx), 1, 0.05, "width") near(d.ring._h / (maxy - miny), 1, 0.05, "height")
         -- icon and time at the totem's feet, with the element's frame
         local fx, fy = ns.Ground.Project(trueCam(), 12, 4, 0)
         near(plate._cx + d.icon._lastPoint[4], fx, 1) near(plate._cy + d.icon._lastPoint[5] + dy, fy + 6, 1)
@@ -2364,19 +2413,19 @@ test("0.4.24/0.4.27 nameplate technique: the plate stretched to the area, at the
     if not ok then error(err, 0) end
 end)
 
-test("0.4.23 performance: an area with the player's Light fill (2%) and outline, camera turning every frame", function()
+test("0.4.23 performance: a hollow area, camera turning every frame", function()
     local saved = { TRUTH.yaw, TRUTH.pitch }
     local ok, err = pcall(function()
         pinSetup({ zoom = 20, pitch = 45, yaw = 0.5 })
-        ns.db.ground.opacity = 0.02 -- the player's fill: below what anyone can see, so not drawn
+        ns.db.ground.opacity = 0.02
         M.positions.player = { -6, -2, 1 }
         pinFrames(10)
         local c0, t0 = ns.Ground.Calls or ns.Ground.calls, os.clock()
         pinFrames(300, function(i) TRUTH.yaw = 0.5 + i * 0.01 M.facing = TRUTH.yaw end)
         local per = (ns.Ground.calls - c0) / 300
-        out(string.format("        %.3f ms per frame, %.0f pieces per frame (1 area, fill 2%% + outline)", (os.clock() - t0) * 1000 / 300, per))
+        out(string.format("        %.3f ms per frame, %.0f pieces per frame (1 area, Medium outline)", (os.clock() - t0) * 1000 / 300, per))
         truthy(per <= 100, "pieces per frame: " .. per)
-        -- a fill below 1.5% is not drawn at all: the outline alone
+        -- Light, same geometry
         ns.db.ground.opacity = 0.01
         c0 = ns.Ground.calls
         pinFrames(300, function(i) TRUTH.yaw = 3.5 + i * 0.01 M.facing = TRUTH.yaw end)
@@ -2384,7 +2433,7 @@ test("0.4.23 performance: an area with the player's Light fill (2%) and outline,
         out(string.format("        %.0f pieces per frame (outline only)", per))
         truthy(per <= 50, "outline-only pieces per frame: " .. per)
         local d = ns.Ground._drawings.e2
-        for i = 1, 16 do eq(d.fillTexture[i]:IsShown(), false) end
+        eq(d.fillTexture, nil)
     end)
     TRUTH.yaw, TRUTH.pitch = saved[1], saved[2]
     if not ok then error(err, 0) end
@@ -2565,7 +2614,7 @@ test("0.4.27 you on a cliff 20 yd above your totems: the circle stays at the tot
         M.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate9")
         pinFrames(2)
         eq(d.icon:IsShown(), false, "nothing drawn without the plate")
-        eq(d.disc and d.disc:IsShown() or false, false)
+        eq(d.ring and d.ring:IsShown() or false, false)
     end)
     TRUTH.yaw, TRUTH.pitch = saved[1], saved[2]
     if not ok then error(err, 0) end
@@ -2633,6 +2682,15 @@ end
 
 dofile("tests/nav_regressions.lua")(test, setup, M, function() return ns end, eq, truthy, near)
 dofile("tests/restore_regressions.lua")(test, setup, M, TRUTH, function() return ns end, cast, frames, eq, truthy, near)
+dofile("tests/cast_regressions.lua")(test, setup, M, function() return ns end, eq, truthy, near)
+dofile("tests/key_regressions.lua")(test, setup, M, function() return ns end, eq, truthy, near)
+dofile("tests/area_regressions.lua")(test, setup, M, TRUTH, function() return ns end, cast, frames, eq, truthy, near)
+dofile("tests/class_regressions.lua")(test, setup, M, TRUTH, cast, frames, eq, truthy, near)
+dofile("tests/reach_beta4.lua")(test, setup, M, TRUTH, cast, frames, eq, truthy, near)
+dofile("tests/aim_beta4.lua")(test, setup, M, TRUTH, cast, frames, eq, truthy, near)
+dofile("tests/aim_matrix.lua")(test, setup, M, TRUTH, cast, frames, eq, truthy, near)
+dofile("tests/aim_motion.lua")(test, setup, M, TRUTH, eq, truthy, navSync)
+dofile("tests/audit_beta4.lua")(test, setup, M, TRUTH, cast, frames, eq, truthy, near)
 dofile("tests/beta17_regressions.lua")(test, setup, M, function() return ns end, cast, eq, truthy, near)
 dofile("tests/release_regressions.lua")(test, setup, M, function() return ns end, cast, eq, truthy, near)
 dofile("tests/cinema_regressions.lua")(test, setup, M, function() return ns end, eq, truthy, near)
@@ -3190,41 +3248,64 @@ test("radius self-test: buff names in other languages", function()
     truthy(not f("Searing Totem", { { name = "Lightning Shield" } }), "unrelated")
 end)
 
-test("fill: Light is exactly 2% alone, inside or outside, and 4 stacked totems never pass 2%", function()
-    groundWith(12, 1)
-    ns.db.ground.opacity = 0.02
-    M.Update(AoEKingGround, 0.1)
-    local function fills(id)
-        local d = ns.Ground._drawings[id]
-        local out = {}
-        for _, t in ipairs(d and d.fillTexture or {}) do
-            if t:IsShown() and t._color then out[#out + 1] = t._color[4] end
-        end
-        return out
+test("profiles: preserve the named border and ignore obsolete fills on every character", function()
+    local profiles = {}
+    for i = 1, 4 do
+        profiles[i] = { fill = 1, background = 1, ground = { opacity = (i+1)/100, plateFill = 1, outline = false } }
     end
-    local one = fills("e2")
-    truthy(#one > 0, "drawn")
-    for _, v in ipairs(one) do truthy(math.abs(v - 0.02) < 1e-9, "alone: " .. v) end
-    -- the same totem with the player inside: still 2% (no boost any more)
-    M.positions.player = { ns.Tracker.active[2].n + 1, ns.Tracker.active[2].w, 1 }
-    M.Update(AoEKingGround, 0.1)
-    for _, v in ipairs(fills("e2")) do truthy(math.abs(v - 0.02) < 1e-9, "inside: " .. v) end
-    -- four totems at the same spot: the pile of four layers stays at 2%
-    local sh = ns.Ground.Shares({
-        { n = 0, w = 0, map = 1, radius = 20 }, { n = 1, w = 0, map = 1, radius = 20 },
-        { n = 0, w = 1, map = 1, radius = 30 }, { n = 1, w = 1, map = 1, radius = 8 } }, 1)
-    eq(sh[1], 4)
-    local each = 1 - (1 - 0.02) ^ (1 / 4)
-    local pile = 1 - (1 - each) ^ 4
-    truthy(math.abs(pile - 0.02) < 1e-9, "pile " .. pile)
-    -- far apart: no share
-    eq(ns.Ground.Shares({ { n = 0, w = 0, map = 1, radius = 10 }, { n = 50, w = 0, map = 1, radius = 10 } }, 1)[1], 1)
+    setup({ db = { version = 12, profiles = profiles } })
+    for i, value in ipairs({ 0.01, 0.02, 0.025, 0.03 }) do
+        local p = profiles[i]
+        eq(p.ground.opacity, value) eq(p.fill, nil) eq(p.background, nil)
+        eq(p.ground.plateFill, nil) eq(p.ground.outline, nil)
+        truthy(ns.Profile.Import("AOEK2:ground.opacity=" .. (i + 1)/100 .. ";ground.outline=n;fill=1"))
+        eq(ns.db.ground.opacity, value)
+        eq(ns.db.ground.outline, nil) eq(ns.db.fill, nil)
+    end
 end)
 
-test("outline: follows the level (faint on Light)", function()
-    eq(ns.Ground.LineAlpha(0.02), 0.3)
-    eq(ns.Ground.LineAlpha(0.05), 0.75)
-    truthy(ns.Ground.LineAlpha(0.02) < ns.Ground.LineAlpha(0.04), "Light fainter than High")
+test("profiles: a marker changed in 1.0.0 is back on automatic, because its setting left the window", function()
+    for _, row in ipairs({ { 12, "off", "fixed" }, { 12, "free", "fixed" }, { 12, "fixed", "fixed" }, { 11, "always", "fixed" }, { 13, "off", "off" } }) do
+        local profiles = { { ground = { navAnchor = row[2] } }, { ground = { navAnchor = row[2] } } }
+        setup({ db = { version = row[1], profiles = profiles } })
+        for i = 1, 2 do eq(profiles[i].ground.navAnchor, row[3], row[1] .. " " .. row[2]) end
+    end
+end)
+
+test("outline: beta4 profile levels restore the four beta2 stroke intensities", function()
+    setup()
+    local expected = { 0.30, 0.45, 0.60, 0.75 }
+    for i, v in ipairs({ 0.01, 0.02, 0.025, 0.03 }) do
+        eq(ns.Ground.LineAlpha(v), expected[i])
+    end
+    eq(ns.Ground.LineAlpha(nil), 0.60)
+    eq(ns.Ground.LineAlpha(0/0), 0.60)
+    eq(ns.Ground.LineAlpha(0.99), 0.75)
+end)
+
+test("outline: a bright edge preserves hue and leaves the icon frame and profile alone", function()
+    groundWith(12, 1)
+    ns.db.colors[2] = { 0.20, 0.40, 0.10, 0.03 }
+    ns.db.ground.centerIcon = true
+    M.Update(AoEKingGround, 0.1)
+    local d = ns.Ground._drawings.e2
+    local line = firstVisible(d)
+    for i, v in ipairs({ 0.60, 1, 0.40, 0.60 }) do near(line._color[i], v) end
+    for i, v in ipairs({ 0.20, 0.40, 0.10, 0.03 }) do
+        near(ns.db.colors[2][i], v)
+        if i < 4 then near(d.iconFrame._color[i], v) end
+    end
+    eq(ns.Ground.OUTLINE_PX, 1.5)
+    eq(d.fillTexture, nil)
+    eq(d.disc, nil)
+end)
+
+test("outline: black and white choices always have a visible stroke", function()
+    setup()
+    for _, v in ipairs({ 0, 1 }) do
+        local r, g, b, alpha = ns.Ground.EdgeColor(v, v, v, 0.45)
+        near(r, 1) near(g, 1) near(b, 1) near(alpha, 0.45)
+    end
 end)
 
 test("outline: thin lines of fixed pixel thickness along the projected circle", function()
@@ -3262,16 +3343,16 @@ test("outline: thin lines of fixed pixel thickness along the projected circle", 
         end
     end
     truthy(checked >= 19, "edge points checked: " .. checked) -- 36 segments since 0.4.23
-    -- outline off: no lines
+    -- A saved legacy checkbox cannot hide the only rendering left.
     ns.db.ground.outline = false
     M.Update(AoEKingGround, 0.1)
-    for _, ln in ipairs(d.lines) do eq(ln:IsShown(), false) end
+    eq(visibleCount(d), shown)
 end)
 
 test("ground: pieces behind the camera are hidden", function()
     local d = groundWith(4, 0, 6)
     local vis, hid = 0, 0
-    for i = 1, 16 do if d.fillTexture[i]:IsShown() then vis = vis + 1 else hid = hid + 1 end end
+    for _, ln in ipairs(d.lines) do if ln:IsShown() then vis = vis + 1 else hid = hid + 1 end end
     truthy(vis > 0 and hid > 0, string.format("visible %d, hidden %d", vis, hid))
 end)
 
@@ -3296,7 +3377,7 @@ test("ground: in a group, another Shaman's totem is 'other' and drawn in its col
     M.Update(AoEKingGround, 0.1)
     local d = ns.Ground._drawings.unameplate9
     truthy(d and visibleCount(d) > 0, "other's area drawn")
-    near(firstVisible(d)._color[1], ns.db.ground.othersColor[1], 1e-6)
+    near(firstVisible(d)._color[1], 0.776, 1e-6)
     local cx, cy = ns.Ground.Project(trueCam(), 8, -10, 0)
     local ic = d.icon._lastPoint
     near(ic[4], cx, 0.5, "center x") near(ic[5], cy + 6, 0.5, "center y")
@@ -3323,7 +3404,7 @@ test("ground: an enemy totem is drawn in red", function()
     local d = ns.Ground._drawings.unameplate10
     truthy(d and visibleCount(d) > 0, "enemy drawn")
     local t = firstVisible(d)
-    near(t._color[1], 1, 1e-6) near(t._color[2], 0.15, 1e-6)
+    near(t._color[1], 1, 1e-6) near(t._color[2], 0.32, 1e-6)
 end)
 
 test("ground: a secret name does not break and is not drawn", function()
@@ -3375,12 +3456,10 @@ test("ground: each totem's own size changes its area", function()
     local d = groundWith(25, 10)
     local function width()
         local minx, maxx = 1e9, -1e9
-        for i = 1, 16 do
-            local t = d.fillTexture[i]
-            if t:IsShown() then
-                local x0 = t._lastPoint[4]
-                minx = math.min(minx, x0, x0 + t._vert[2][1])
-                maxx = math.max(maxx, x0 + 1 + t._vert[3][1], x0 + 1 + t._vert[4][1])
+        for _, line in ipairs(d.lines) do
+            if line:IsShown() then
+                minx = math.min(minx, line._start[1], line._end[1])
+                maxx = math.max(maxx, line._start[1], line._end[1])
             end
         end
         return maxx - minx
@@ -3667,9 +3746,10 @@ test("languages: flag menu updates the same window, radar, bindings and warning"
         eq(C._nav.shaman.caption, lang.CLASS.SHAMAN)
         eq(C._nav.shaman.text._text, lang.CLASS.SHAMAN)
         eq(AoEKingConfig.title._text, lang.CLASS.SHAMAN)
-        eq(C._nav.mage.tag._text, lang.COMING_SOON)
+        eq(C._nav.mage.caption, lang.CLASS.MAGE)
+        eq(C._areaPages.MISC.switches.thrown.text._text, lang.THROWN_ITEMS)
         eq(C._elementSwatches[2].name._text, lang.ELEMENT[2])
-        eq(C._fill.buttons[1].text._text, lang.OPACITY_LIGHT)
+        eq(C._edge.buttons[1].text._text, lang.OPACITY_LIGHT)
         eq(C._testBtn.caption._text, lang.SHOW_TEST)
         eq(C._advisorMove.caption._text, lang.ADVISOR_LOCK)
         eq(ns.Advisor._frame().sub._text, string.format(lang.ADVISOR_WHY.fear, lang.ADVISOR_SAMPLE))
@@ -3780,7 +3860,7 @@ test("probe: /aoe probe records every frame, owns the marker, gives everything b
 end)
 
 -- 10. Performance -----------------------------------------------------------
-test("performance: ground mode with 4 totems (16 pieces each)", function()
+test("performance: ground mode with 4 totems (36 segments each)", function()
     groundWith(12, 4)
     for e, id in pairs({ [1] = 8190, [3] = 5394, [4] = 999001 }) do
         ns.Tracker.Register(e, id, e * 3, -e * 2, 1)

@@ -6,7 +6,7 @@ labels: bug
 ---
 
 ### Addon & Game Info / Informações do Addon e do Jogo
-- **AoE King version** (`/aoe status`):
+- **AoE King version** (`/aoe diag`):
 - **WoW Forever build**:
 - **Class / Classe**:
 - **Game language & Addon language / Idioma**:

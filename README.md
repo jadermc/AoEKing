@@ -1,4 +1,4 @@
-# AoE King — World of Warcraft: Forever (v1.0.0)
+# AoE King — World of Warcraft: Forever (v1.1.0.0)
 
 ![AoE King: Welcome, travelers, join me by my campfire](docs/images/cover-welcome.jpg)
 
@@ -6,9 +6,9 @@
 
 Created by **Muumuuhummuh Bonebreaker** for **World of Warcraft: Forever** (`1.60.1`, `Interface: 16001`).
 
-**AoE King** paints the estimated reach of your area abilities on the ground (only on your screen), class by class, with live countdown timers, party-in-range counters, an optional top-down radar, cleansing alerts, and an experimental visual filter.
+**AoE King** paints the estimated reach of your area abilities on the ground (only on your screen), class by class, with live countdown timers, party-in-range counters and names, an optional top-down radar, cleansing alerts, and an experimental visual filter.
 
-**Classes ready in 1.0.0: Shaman.** More class updates are on the way soon in upcoming releases!
+**All nine classes are in since 1.1.0.0**, and so are dynamite, bombs and grenades.
 
 > **Open-world limit:** Blizzard hides player positions inside dungeons, raids, battlegrounds, and arenas, so ground circles work in the open world only and hide automatically inside instances (with a short one-time chat notice). The experimental visual filter also works in dungeons.
 
@@ -16,7 +16,7 @@ Created by **Muumuuhummuh Bonebreaker** for **World of Warcraft: Forever** (`1.6
 
 ## Download & Automatic Updates
 
-AoE King **1.0.0 (Stable Release)** is published simultaneously to all three official channels on every release:
+AoE King **1.1.0.0 (Stable Release)** is published simultaneously to all three official channels on every release:
 
 - **Wago Addons (Wago App & instant download):** https://addons.wago.io/addons/aoeking
 - **CurseForge (CurseForge App):** https://www.curseforge.com/wow/addons/aoe-king *(Project ID `1898497`)*
@@ -37,29 +37,42 @@ AoE King **1.0.0 (Stable Release)** is published simultaneously to all three off
 
 Type `/aoe` (or `/aoeking`) in chat for the full command list:
 
-- `/aoe config [tab]` — open settings (e.g. `/aoe config shaman`)
+- `/aoe config [tab]` — open settings (e.g. `/aoe config mage`)
 - `/aoe ground` — toggle ground circles on/off
-- `/aoe test` — toggle test totems on/off
 - `/aoe clear` — clear tracked totems
 - `/aoe radar`, `/aoe lock`, `/aoe unlock` — toggle or position the optional top-down radar
 - `/aoe export`, `/aoe import` — export or import a character profile
-- `/aoe status` — show version and local status
-- `/aoe diag` — open a privacy-safe diagnostic report ready for **Ctrl+C**
-- `/aoe plates` — list nameplates currently seen on screen
-- `/aoe record [seconds]`, `/aoe record stop`, `/aoe record clear` — record or clear local diagnostic measurements (then `/reload`)
+- `/aoe diag` — open a privacy-safe diagnostic report with your version, ready for **Ctrl+C**
 - `/aoe reset` — restore defaults (asks for confirmation)
 
 ---
 
-## What's Included in 1.0.0
+## What's Included in 1.1.0.0
 
-- **Shaman Ground Area Circles:** Live 3D ground projection around each active Shaman totem with customizable colors per element, fill opacity, outline thickness, icon, remaining timer, and party-in-range count. **More classes are coming soon in future updates!**
+| Class | On from the start | Optional |
+|---|---|---|
+| **Shaman** | Every totem, names of who is outside | Fire Nova around the fire totem |
+| **Paladin** | Consecration | Edge of your aura, names of who is out of it |
+| **Hunter** | Explosive Trap | Frost Trap, Volley, Flare, Freezing and Immolation Trap timers, pet too far, aspect and aura reach, check before the pull |
+| **Mage** | Blizzard | Flamestrike, check before the pull |
+| **Warlock** | Rain of Fire | Inferno, pet too far |
+| **Druid** | Hurricane | Reach of Moonkin Aura, Tranquility and Wild Growth |
+| **Priest** | Reach of Prayer of Healing | |
+| **Rogue** | Distract | |
+| **Warrior** | Reach of Battle Shout | |
+| **Misc.** (every class) | | 35 kinds of dynamite, bombs, grenades and the like |
+
+The optional ones are off until you turn them on. What changed in this version: [release notes](release/curseforge-changelog.md).
+
+- **Ground Circles:** Live 3D projection of each active totem or area with your colors, four edge strengths (Light, Medium, High, Very High), icon, and remaining timer. Only the edge is drawn, the ground inside stays clear.
+- **Aimed Spells & Thrown Items:** Aim with the game's green circle. The addon's circle goes where you let go of the mouse button, the same spot the game uses. It is estimated on level ground.
+- **Reach Notices:** One movable line with who is out of reach of your aura, shout or group heal, when your pet is too far, and what is missing before the pull (Hunter and Mage).
 - **Automatic Spell-ID Range Detection:** Reads spell radii dynamically from live spell tooltips by Spell ID across all 6 supported languages (`enUS`, `ptBR`, `deDE`, `esES`/`esMX`, `frFR`, `ruRU`), including automatic handling of swapped `ptBR` tooltip numbers on Strength of Earth and Grace of Air.
-- **Accurate Camera & Waypoint Tracking:** Follows camera turns, tilts, zoom, running, jumping, and `Totemic Call`. Choose between keeping a nearby waypoint, using the waypoint only when your personal pin is free, or turning map-marker tracking off — your personal pin and nameplate settings are restored automatically.
+- **Accurate Camera & Waypoint Tracking:** Follows camera turns, tilts, zoom, running, jumping, and `Totemic Call`. While you aim or have an area up, it keeps the map waypoint a few yards in front of you. Your personal pin and nameplate settings are restored automatically.
 - **Cleansing Advisor:** Movable visual/audio reminder suggesting Tremor, Poison Cleansing, or Disease Cleansing Totem when a dispellable effect is detected.
 - **Experimental Visual Filter:** Try **DO NOT CLICK HERE (experimental)** on the Welcome tab for `2x`, `5x`, `8x`, and `10x` visual presets (works in the open world and dungeons outside combat, and restores your graphics CVars cleanly on exit).
 - **Full-Size Settings Window (`1048×736`) with Scale & Themes:** Remembers its position, offers `75%`–`110%` scale, 3 themes, and instant switching across 6 languages.
-- **Lightweight & Privacy First:** ~0.75 MB download, zero data leaves your PC, automatic recording is off by default (with 7-day auto-expiry), developer tools stay hidden unless enabled, and no other players' names are stored.
+- **Lightweight & Privacy First:** a download of about 0.8 MB, zero data leaves your PC, no recordings, and no other players' names are stored.
 - **Public Addon API Only:** Uses only the game's public addon functions. Blizzard may change or disable them at any time.
 
 ---
@@ -95,7 +108,7 @@ Click **DO NOT CLICK HERE (experimental)** on the Welcome tab out of combat (ope
 
 ![Shaman and traveler by the campfire with coffee](https://media.forgecdn.net/attachments/2474/696/coffee-small-gif.gif)
 
-**There is always a seat for you by this fire.** Every feature of AoE King is free for everyone. If the circles helped your group or the purple fire made you grin, you can support future classes and updates on **[Buy Me a Coffee](https://buymeacoffee.com/giantcrab)**.
+**There is always a seat for you by this fire.** Every feature of AoE King is free for everyone. If the circles helped your group or the purple fire made you grin, you can support future updates on **[Buy Me a Coffee](https://buymeacoffee.com/giantcrab)**.
 
 ---
 

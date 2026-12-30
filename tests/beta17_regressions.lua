@@ -180,7 +180,7 @@ return function(test, setup, M, current, cast, eq, truthy, near)
         M.printed = {}
         current().Config._notice.accept:Click()
         truthy(printed(current().L.CLASS.SHAMAN), "names the Shaman tab")
-        truthy(printed(current().L.SHOW_TEST), "names the button")
+        truthy(not printed(current().L.SHOW_TEST), "no prompt to use a test button")
     end)
 
     test("new texts exist in the six languages", function()
@@ -192,8 +192,8 @@ return function(test, setup, M, current, cast, eq, truthy, near)
                 truthy(type(rawget(t, k)) == "string", code .. " " .. k)
             end
             truthy(t.RESET_CONFIRM:format(8):find("/aoe reset", 1, true), code)
-            local step = t.FIRST_STEP:format("TABX", "BTNY")
-            truthy(step:find("TABX", 1, true) and step:find("BTNY", 1, true), code)
+            local step = t.FIRST_STEP:format("TABX")
+            truthy(step:find("TABX", 1, true) and not step:find(t.SHOW_TEST, 1, true), code)
         end
     end)
 

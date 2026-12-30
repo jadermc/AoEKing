@@ -1,3 +1,36 @@
+# AoE King 1.1.0.0
+
+**All nine classes are in.** Each one has its own page with its main helper already on. Everything else is a switch away. Dynamite, bombs and grenades have circles too.
+
+**New**
+
+- **Shaman:** the names of who is outside your totems, and an optional edge for Fire Nova around the fire totem.
+- **Paladin:** Consecration with its time left. Optional: the edge of your aura around you, and the names of who is out of it.
+- **Hunter:** Explosive Trap, dashed while it waits and solid once the game reports that it went off. Optional: Frost Trap, Volley and Flare, a timer where you left a Freezing or Immolation Trap, a warning when your pet is too far, who is out of reach of Aspect of the Pack and Trueshot Aura, and a check of aspect, ammo and pet before the pull.
+- **Mage:** Blizzard. Optional: Flamestrike, and a check of armor, mana gem, water and food before the pull.
+- **Warlock:** Rain of Fire. Optional: Inferno, and a warning when your pet is too far.
+- **Druid:** Hurricane. Optional: who is out of reach of Moonkin Aura, Tranquility and Wild Growth.
+- **Priest:** who is out of reach of Prayer of Healing.
+- **Rogue:** Distract with its time left.
+- **Warrior:** who is out of reach of Battle Shout.
+- **Thrown items:** 35 kinds of dynamite, bombs, grenades and the like, each with its own size. They are off by default. Turn them on under **Misc.** The circle stays for 3 seconds after the blast, so you can see what it reached.
+- **Aiming:** use the game's green circle as always. The addon's circle goes where you let go of the mouse button.
+
+**Better**
+
+- **Totems cast on the run:** the circle, icon and timer now sit much closer to the totem. Before, they were 3 to 4 yards ahead of it, so you could stand inside the circle without the bonus. A yard or two can remain, because the game does not share the totem's exact spot.
+- **Edges only:** circles no longer paint the ground inside them. Choose **Light**, **Medium**, **High** or **Very High** for the edge. Your colors stay.
+- **Radar:** edges only there too, with no dark background. The size, range, background and fill sliders are gone. The size and range you had stay.
+- **Cleaner window:** the test totems button, the developer tools and the recording controls are gone, together with `/aoe test`, `/aoe status`, `/aoe plates` and `/aoe record`. For bug reports, use **Copy diagnostic** or `/aoe diag`. If you had changed the map pin setting in the developer tools, it is back on Automatic.
+
+**Good to know**
+
+- Ground circles work in the open world. Blizzard hides positions in dungeons, raids, battlegrounds and arenas.
+- Aimed circles are estimated on level ground. On slopes and stairs they can be off.
+- So far we checked totems, a dynamite and a bomb in the game itself. The other new circles use the sizes in the game's own data for this version and were tested in a simulation. If one looks wrong to you, please tell us with **Send suggestion** on the Welcome page.
+
+---
+
 # AoE King 1.0.0
 
 **First stable 1.0.0 release for WoW Forever (1.60.1)!** Shaman is ready today, and **more class updates are coming soon** in upcoming updates.

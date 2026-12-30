@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local L = ns.L
 
 ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
-    or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "1.0.0"
+    or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "1.1.0.0"
 
 function ns.Notify(msg)
     print("|cff66ccffAoE King|r: " .. msg)
@@ -154,8 +154,8 @@ end
 ns.SafeRegisterEvent = safeRegister
 
 -- The game skips a missing file without a word. Copying a new version over an old folder can leave files behind.
-local MODULES = { "Geo", "Tracker", "Profile", "Nav", "Track", "Camera", "RadiusCheck", "Radar", "Ground",
-    "MinimapButton", "Advisor", "Cinema", "Config" }
+local MODULES = { "Geo", "Tracker", "Keys", "Aim", "Profile", "Nav", "Track", "Camera", "RadiusCheck", "Radar", "Ground",
+    "MinimapButton", "Advisor", "Notice", "Reach", "Ready", "Cinema", "Config" }
 local function checkFiles()
     local missing = {}
     for _, name in ipairs(MODULES) do
@@ -176,6 +176,7 @@ function events.PLAYER_LOGIN()
     if type(AoEKingDB) ~= "table" then AoEKingDB = {} end
     ns.Safe("cinema", ns.Cinema.Recover)
     if ns.RecorderModule and ns.RecorderModule.Cleanup then ns.Safe("recorder", ns.RecorderModule.Cleanup) end
+    if ns.Dev and ns.RecorderModule and ns.RecorderModule.StartDiary then ns.Safe("diary", ns.RecorderModule.StartDiary) end
     local code = AoEKingDB.language
     ns.language = ns.LOCALES[code] and code or "enUS"
     -- one step that fails (a game patch, another addon) must not leave the player without the others
@@ -189,7 +190,16 @@ function events.PLAYER_LOGIN()
     if ns.Safe("restore", ns.Tracker.RestoreAfterReload) then ns.Ground.RescanAll() end
     ns.Safe("config", ns.Config.RegisterInGame)
     ns.Safe("minimap", ns.MinimapButton.Init)
+    safeRegister("UNIT_SPELLCAST_SENT", "player")
     safeRegister("UNIT_SPELLCAST_SUCCEEDED", "player")
+    safeRegister("UNIT_SPELLCAST_START", "player")
+    safeRegister("UNIT_SPELLCAST_CHANNEL_START", "player")
+    safeRegister("UNIT_SPELLCAST_CHANNEL_STOP", "player")
+    safeRegister("UNIT_SPELLCAST_FAILED", "player")
+    safeRegister("UNIT_SPELLCAST_INTERRUPTED", "player")
+    safeRegister("GLOBAL_MOUSE_DOWN")
+    safeRegister("GLOBAL_MOUSE_UP")
+    safeRegister("SPELL_UPDATE_COOLDOWN")
     safeRegister("PLAYER_TOTEM_UPDATE")
     safeRegister("SPELLS_CHANGED")
     safeRegister("PLAYER_REGEN_ENABLED")
@@ -200,9 +210,12 @@ function events.PLAYER_LOGIN()
     safeRegister("GROUP_ROSTER_UPDATE")
     safeRegister("SPELL_DATA_LOAD_RESULT")
     ns.Safe("advisor", ns.Advisor.Init)
+    ns.Safe("reach", ns.Reach.Init)
+    ns.Safe("ready", ns.Ready.Init)
     if C_Timer and C_Timer.NewTicker then
         C_Timer.NewTicker(1, function()
             ns.Safe("sweep", function()
+                if ns.Recorder then ns.Recorder.CheckTime() end
                 if ns.Nav then ns.Nav.Retry() end
                 ns.Tracker.Sweep()
                 ns.Radar.UpdateVisibility()
@@ -215,10 +228,48 @@ function events.PLAYER_LOGIN()
     if loaded then ns.Notify(L.OLD_ADDON) end
 end
 
+function events.UNIT_SPELLCAST_SENT(unit, target, cast, spell)
+    ns.Tracker.OnSent(unit, target, cast, spell)
+    ns.Reach.OnSent(unit, target, cast, spell)
+end
+
 function events.UNIT_SPELLCAST_SUCCEEDED(unit, cast, spell)
+    if ns.Tracker.IsSecret(unit) or unit ~= "player" or ns.Tracker.IsSecret(spell) or type(spell) ~= "number" then return end
     ns.Tracker.OnCast(unit, cast, spell)
+    ns.Keys.Answered()
+    ns.Reach.OnCast(spell, "done", cast)
     ns.Ground.RescanAll()
     ns.Radar.UpdateVisibility()
+end
+
+-- a spell with a cast bar, or that goes on while you hold it: aimed with the mouse (Aim.lua) or a group heal (Reach.lua)
+local function answered(what)
+    return function(unit, cast, spell)
+        if ns.Tracker.IsSecret(unit) or unit ~= "player" or ns.Tracker.IsSecret(spell) or type(spell) ~= "number" then return end
+        ns.Aim.Answered(spell, what, cast)
+        ns.Reach.OnCast(spell, what, cast)
+    end
+end
+events.UNIT_SPELLCAST_START = answered("start")
+events.UNIT_SPELLCAST_CHANNEL_START = answered("channel")
+local function stopped(unit, cast, spell)
+    ns.Aim.Stopped(unit, cast, spell)
+    ns.Reach.Stop(unit, cast, spell)
+end
+events.UNIT_SPELLCAST_CHANNEL_STOP = stopped
+events.UNIT_SPELLCAST_FAILED = stopped
+events.UNIT_SPELLCAST_INTERRUPTED = stopped
+function events.GLOBAL_MOUSE_DOWN(button)
+    if ns.Recorder and button == "LeftButton" then ns.Keys.Note("mouseDown") end
+    ns.Aim.OnMouse(button)
+end
+function events.GLOBAL_MOUSE_UP(button)
+    if ns.Recorder and button == "LeftButton" then ns.Keys.Note("mouseUp") end
+    ns.Aim.OnMouse(button, true)
+end
+
+function events.SPELL_UPDATE_COOLDOWN(spell)
+    ns.Tracker.TrapCooldown(spell)
 end
 
 function events.PLAYER_TOTEM_UPDATE(slot)
@@ -233,7 +284,7 @@ function events.GROUP_ROSTER_UPDATE() ns.Ground.RescanAll() end
 
 -- a spell's text arrived: totem areas are read from it (0.4.30)
 function events.SPELL_DATA_LOAD_RESULT(id, ok)
-    if ok and type(id) == "number" and ns.Tracker.spellRadius[id] == nil and ns.Tracker.IsTotem(id) then
+    if ok and type(id) == "number" and ns.Tracker.spellRadius[id] == nil and (ns.AREAS[id] or ns.Tracker.IsTotem(id)) then
         ns.Tracker.RefreshRadii()
     end
 end
@@ -262,12 +313,15 @@ function events.PLAYER_REGEN_ENABLED()
 end
 
 function events.PLAYER_ENTERING_WORLD()
+    ns.Aim.Reset()
+    ns.Keys.Reset()
+    ns.Reach.Reset()
     if not ns.Cinema.ZoneAllowed() then ns.Safe("cinema", ns.Cinema.Stop) end
     ns.Safe("notice", ns.Config.FirstRun)
     if ns.Nav then ns.Nav.Retry() end
     ns.Tracker.OnMapChanged()
     ns.Radar.UpdateVisibility()
-    if ns.RecorderModule then ns.Safe("recorder", ns.RecorderModule.AutoStart) end
+    if ns.Dev and ns.RecorderModule then ns.Safe("recorder", ns.RecorderModule.AutoStart) end
 end
 events.ZONE_CHANGED_NEW_AREA = events.PLAYER_ENTERING_WORLD
 
@@ -308,64 +362,6 @@ f:SetScript("OnEvent", function(_, event, ...)
     if h then ns.Safe(event, h, ...) end
 end)
 
--- Diagnostics to confirm in the real game what the API allows.
-local probeTexture
-local function status()
-    local T = ns.Tracker
-    probeTexture = probeTexture or UIParent:CreateTexture()
-    local n, w, map = T.PlayerPosition()
-    local d = T.Facing()
-    local build = GetBuildInfo and select(4, GetBuildInfo()) or "?"
-    local yesText, noText = L.YES, L.NO
-    ns.Notify(string.format("v%s | interface %s | %s", ns.version, tostring(build), ns.profileKey or "?"))
-    print(string.format("  %s: %s | %s: %s | %s: %s | %s: %s", L.ST_POSITION,
-        n and string.format("%.1f, %.1f (%s)", n, w, tostring(map)) or ("|cffff8866" .. L.HIDDEN .. "|r"),
-        L.ST_FACING, d and string.format("%.2f", d) or ("|cffff8866" .. L.HIDDEN .. "|r"),
-        L.ST_COMBAT, InCombatLockdown() and yesText or noText,
-        L.ST_INSTANCE, (IsInInstance and IsInInstance()) and yesText or noText))
-    local c = ns.db.ground
-    local nMine, nOthers = 0, 0
-    for _, info in pairs(ns.Ground._plates) do
-        if info.kind == "mine" then nMine = nMine + 1 else nOthers = nOthers + 1 end
-    end
-    local cam = ns.Ground._cam
-    print(string.format("  %s: %s | %s: %d/%d | %s: %s | zoom %s | SetVertexOffset: %s",
-        L.ST_GROUND, c.enabled and yesText or noText, L.ST_PLATES, nMine, nOthers,
-        L.ST_CAMERA, (cam.ok and string.format("%.0f°", math.deg(cam.pitch)) or L.ST_ESTIMATED) .. " [" .. tostring(ns.Ground._mode) .. "]"
-            .. (function()
-                -- real camera read with SaveView(1): tilt it and run /aoe status again; the number must change
-                local lp, ld, ly = ns.Ground.LiveCamera()
-                local lv = ns.Ground._live
-                local nav = ns.Nav and (" | nav: " .. tostring(ns.Nav.Reason())) or ""
-                local K = ns.Track
-                if K then
-                    local s = K.state
-                    nav = nav .. string.format(" | track: %s, aim %.2f yd%s%s", tostring(K.Reason()), K.AimHeight(),
-                        s.ok and string.format(", %.1f px, dist %.1f yd", s.rms or 0, s.dist or 0) or "",
-                        s.parked and ", marker parked" or (s.how and (", " .. s.how) or ""))
-                end
-                if not lp then return nav .. " | live: -" end
-                return nav .. string.format(" | live: %.1f° %.1f yd yaw %.1f°%s", lp, ld or 0, ly or 0, lv.pitchMoved and " (moving)" or "")
-            end)(),
-        GetCameraZoom and string.format("%.1f", GetCameraZoom()) or "?",
-        probeTexture.SetVertexOffset and yesText or "|cffff8866" .. noText .. "|r"))
-    local cv = {}
-    for k in pairs(ns.Ground.CVARS) do cv[#cv + 1] = k .. "=" .. tostring(GetCVar and GetCVar(k)) end
-    table.sort(cv)
-    print("  CVars: " .. table.concat(cv, ", "))
-    print("  " .. L.ST_BUTTON .. ": " .. tostring(ns.MinimapButton.mode))
-    for _, reg in ipairs(T.List()) do
-        local dist = (n and reg.n and reg.map == map) and string.format(L.YARDS1, ns.Geo.Distance(n, w, reg.n, reg.w)) or "?"
-        print(string.format("  [%s] %s %s, %s%s", L.ELEMENT[reg.element] or "?",
-            T.DisplayName(reg), string.format(L.YARDS, reg.radius or 0), dist, reg.test and (" (" .. L.TEST .. ")") or ""))
-    end
-    local log = ns.log
-    if #log > 0 then
-        print("  " .. L.ST_ERRORS .. ":")
-        for i = math.max(1, #log - 4), #log do print("   " .. log[i]) end
-    end
-end
-
 local function sanitizeDiag(s)
     s = tostring(s or "")
     s = s:gsub("Player%-%d+%-%x+", "<player-guid>")
@@ -398,11 +394,15 @@ function ns.DiagnosticReport()
     local db = ns.db or {}
     local g = db.ground or {}
     local adv = db.advisor or {}
+    local intensity, edgeName = ns.Profile.SnapOpacity(g.opacity), "?"
+    for _, level in ipairs(ns.OPACITY_LEVELS) do
+        if level.value == intensity then edgeName = ns.L[level.key] break end
+    end
     lines[#lines + 1] = string.format(
-        "ground: on=%s outline=%s icon=%s timer=%s counter=%s opacity=%s plates=%s anchor=%s others=%s enemies=%s autoRec=%s radCheck=%s",
-        tostring(g.enabled), tostring(g.outline), tostring(g.centerIcon), tostring(g.timer),
-        tostring(g.counter), tostring(g.opacity), tostring(g.autoPlates), tostring(g.navAnchor),
-        tostring(g.others), tostring(g.enemies), tostring(g.autoRecord), tostring(g.radiusCheck))
+        "ground: on=%s icon=%s timer=%s counter=%s edge=%s plates=%s anchor=%s others=%s enemies=%s autoRec=%s radCheck=%s",
+        tostring(g.enabled), tostring(g.centerIcon), tostring(g.timer),
+        tostring(g.counter), edgeName, tostring(g.autoPlates), tostring(g.navAnchor),
+        tostring(g.others), tostring(g.enemies), tostring(ns.Dev and g.autoRecord or false), tostring(g.radiusCheck))
     lines[#lines + 1] = string.format(
         "radar: on=%s onlyTotem=%s lock=%s rotate=%s group=%s legend=%s | advisor: on=%s sound=%s | filter: on=%s lvl=%s",
         tostring(db.enabled), tostring(db.onlyWithTotem), tostring(db.locked), tostring(db.rotate),
@@ -468,28 +468,10 @@ local COMMANDS = {
         ns.Radar.ApplyConfig()
         ns.Notify(L.UNLOCKED)
     end,
-    test = function()
-        local ok, isOn = ns.Tracker.ToggleTest()
-        if not ok then ns.Notify(L.TEST_NO_POSITION)
-        else ns.Notify(isOn and L.TEST_ON or L.TEST_OFF) end
-        ns.Radar.UpdateVisibility()
-    end,
     clear = function()
         ns.Tracker.Clear()
         ns.Radar.UpdateVisibility()
         ns.Notify(L.CLEARED)
-    end,
-    status = status,
-    plates = function()
-        local list = ns.Ground.Describe()
-        ns.Notify(string.format(L.PLATES_SEEN, #list))
-        for _, line in ipairs(list) do print("  " .. line) end
-    end,
-    record = function(rest)
-        local R = ns.RecorderModule
-        if rest == "clear" then R.Clear()
-        elseif rest == "stop" or (rest == "" and R.Active()) then R.Stop("command")
-        else R.Start(rest) end
     end,
     export = function() ns.Config.Open("profile") end,
     import = function() ns.Config.Open("profile") end,
@@ -499,6 +481,7 @@ local COMMANDS = {
 }
 
 for key, fn in pairs(ns.Dev and ns.Dev.commands or {}) do COMMANDS[key] = fn end
+ns.InitHelp(COMMANDS)
 
 local function command(msg)
     msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")

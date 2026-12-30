@@ -17,6 +17,29 @@ do
     bf:close()
     assert(xml:find("ground", 1, true) and xml:find("radar", 1, true) and xml:find("config", 1, true), "Bindings.xml missing expected bindings")
 end
+do -- what the addon says it is when the game cannot read the manifest
+    local cf = assert(io.open("Core.lua", "rb"), "missing Core.lua")
+    local spare = cf:read("*a"):match('GetAddOnMetadata%(ADDON, "Version"%)%) or "([^"]+)"')
+    cf:close()
+    assert(spare == version, "Core.lua falls back to version " .. tostring(spare))
+end
+do -- a text that went through the wrong encoding has "?" where its letters were: a translation asks as often as the English
+    local texts = {}
+    for _, name in ipairs({ "Locales", "Locale-deDE", "Locale-esES", "Locale-frFR", "Locale-ptBR", "Locale-ruRU" }) do
+        assert(loadfile(name .. ".lua"))("AoEKing", texts)
+    end
+    local function asks(text) return select(2, text:gsub("%?", "")) end
+    local languages = 0
+    for language, list in pairs(texts.LOCALES) do
+        languages = languages + 1
+        for key, english in pairs(texts.LOCALES.enUS) do
+            local text = list[key]
+            assert(type(text) ~= "string" or asks(text) == asks(english),
+                language .. "." .. key .. " lost letters: " .. tostring(text))
+        end
+    end
+    assert(languages == 7, "languages checked: " .. languages) -- six files, and esMX reads the one of esES
+end
 local dev = flavor == "dev"
 local expectedFlags = {
     enUS = "US GB", deDE = "DE", frFR = "FR", ruRU = "RU", ptBR = "BR", esES = "ES",
@@ -51,7 +74,11 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
     local notice = assert(ns.Config._notice)
     assert(notice:IsShown() and notice.limits._text == ns.LOCALES[locale].NOTICE_LIMITS)
     assert(notice.dontShow and not notice.dontShow.checked)
+    M.printed = {}
     notice.accept:Click()
+    local firstStep = table.concat(M.printed, " ")
+    assert(firstStep:find(ns.L.CLASS.SHAMAN, 1, true), "first step names the player's tab")
+    assert(not firstStep:find(ns.L.SHOW_TEST, 1, true) and not firstStep:find(ns.L.SHOW_TEST_AREA, 1, true))
     assert(not AoEKingDB.noticeAccepted and not notice:IsShown())
     ns.Config._noticeDismissed, ns.Config._notice = nil, nil
     M.FireEvent("PLAYER_ENTERING_WORLD")
@@ -106,8 +133,9 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
         assert(sz == 18 + 64*64*4 or sz == 18 + 64*64*4 + 26, name)
         art:close()
     end
+    assert(not io.open("Media/disc.tga", "rb"), "obsolete area fill in archive")
     for _, spec in ipairs({
-        { "arrow", 64, 64 }, { "border", 256, 256 }, { "disc", 256, 256 },
+        { "arrow", 64, 64 }, { "border", 256, 256 }, { "ring-wait", 512, 512 },
         { "dot", 32, 32 }, { "gear", 32, 32 }, { "mask", 256, 256 }, { "ring", 512, 512 },
     }) do
         local name, w, h = spec[1], spec[2], spec[3]
@@ -118,6 +146,13 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
         assert(header:byte(15) + 256*header:byte(16) == h, name)
         local sz = art:seek("end")
         assert(sz == 18 + w*h*4 or sz == 18 + w*h*4 + 26, name .. " size=" .. tostring(sz))
+        if name == "ring" or name == "ring-wait" then
+            for y = 96, 415 do
+                art:seek("set", 18 + (y*w + 96)*4)
+                local row = art:read(320*4)
+                for i = 4, #row, 4 do assert(row:byte(i) == 0, name .. " center is not clear") end
+            end
+        end
         art:close()
     end
     do
@@ -126,6 +161,12 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
         assert(header:byte(3) == 2 and header:byte(17) == 32 and header:byte(13) == 128 and header:byte(15) == 128)
         assert(art:seek("end") == 18 + 128*128*4)
         art:close()
+    end
+    if not dev then
+        -- Even a legacy profile that opted in must not create these controls or start recording.
+        ns.db.ground.showDevTools, ns.db.ground.autoRecord = true, true
+        M.FireEvent("PLAYER_ENTERING_WORLD")
+        assert(not ns.Recorder and not ns.Diary and not AoEKingDB.diag)
     end
     ns.Config.Open("welcome")
     assert(AoEKingConfig:GetWidth() == 1048 and AoEKingConfig:GetHeight() == 736, "full-size window")
@@ -139,10 +180,32 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
     for _, key in ipairs({ "pin", "probe", "save", "perf", "hud", "radius" }) do
         assert((ns.Commands[key] ~= nil) == dev, key)
     end
-    assert(ns.Commands.status and ns.Commands.record)
+    local help = table.concat(ns.L.HELP, "\n")
+    for _, key in ipairs({ "test", "status", "plates", "record" }) do
+        assert((ns.Commands[key] ~= nil) == dev, key)
+        assert((help:find("/aoe " .. key, 1, true) ~= nil) == dev, "help for " .. key)
+        if not dev then SlashCmdList.AOEKING(key) end
+    end
+    for _, key in ipairs({ "config", "ground", "clear", "radar", "export", "diag", "reset" }) do
+        assert(ns.Commands[key] and help:find("/aoe " .. key, 1, true), key)
+    end
+    local C = ns.Config
+    if dev then
+        assert(C._devBox and not C._devBox:IsShown(), "internal tools initially hidden")
+    else
+        assert(not ns.Tracker.test and not next(ns.Tracker.active) and not ns.Recorder and not AoEKingDB.diag)
+        assert(C._feedback:IsShown() and not C._restoreBtn:IsShown())
+        for _, name in ipairs(C.CLASS_OPEN) do
+            C._nav[name:lower()]:Click()
+            assert(C.currentTab == name:lower() and not C._feedback:IsShown() and C._restoreBtn:IsShown())
+            assert(not C._testBtn and not C._showDevTools and not C._devBox and not C._navAnchor, name)
+        end
+        C._nav.welcome:Click()
+        assert(C._feedback:IsShown() and not C._restoreBtn:IsShown())
+    end
     SlashCmdList.AOEKING("config shaman")
     assert(ns.Config.currentTab == "shaman")
-    assert(ns.Config._devBox and not ns.Config._devBox:IsShown(), "dev tools hidden by default")
+    assert((C._testBtn ~= nil) == dev)
     assert(ns.Config._copyDiagBtn and ns.Config._copyDiagBtn:IsShown(), "copy diagnostic button visible")
     ns.Config._copyDiagBtn:Click()
     local diag = assert(ns.Config._diagPopup)
@@ -160,6 +223,10 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
         ns.Config._languageButton:Click()
         ns.Config._languageRows[entry.code]:Click()
         assert(ns.language == entry.code and AoEKingDB.language == entry.code)
+        if not dev then
+            assert(not C._testBtn and not C._devBox and not C._showDevTools and not C._navAnchor)
+            assert(not table.concat(ns.L.HELP, " "):find("/aoe test", 1, true))
+        end
         assert(ns.Config._nav.shaman.caption == ns.LOCALES[entry.code].CLASS.SHAMAN)
         local toggle = ns.Config._languageButton
         assert(not toggle.flags and not ns.Config._languageMenu:IsShown())
@@ -172,11 +239,14 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
         end
     end
     assert(ns.SelectLanguage(locale))
-    SlashCmdList.AOEKING("status")
-    SlashCmdList.AOEKING(dev and "record 30" or "record 30 probe")
-    assert(not AoEKingDB.diag.probe)
-    assert(AoEKingDB.diag.language == locale and AoEKingDB.diag.locale == GetLocale())
-    if not dev then
+    if dev then
+        SlashCmdList.AOEKING("status")
+        SlashCmdList.AOEKING("record 30")
+        assert(not AoEKingDB.diag.probe)
+        assert(AoEKingDB.diag.language == locale and AoEKingDB.diag.locale == GetLocale())
+    else
+        SlashCmdList.AOEKING("record 30 probe")
+        assert(not ns.Recorder and not AoEKingDB.diag)
         ns.db.radii.strength = 42
         assert(not ns.Profile.Import("AOEK2:radii.strength=50"))
         assert(ns.Tracker.Info(8160).radius == 20)
@@ -184,7 +254,9 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
     end
     M.Advance(0.25)
     M.Update(AoEKingGround, 0.25)
-    assert(savedViews() == 0 and #AoEKingDB.diag.samples > 0)
+    assert(savedViews() == 0)
+    if dev then assert(#AoEKingDB.diag.samples > 0)
+    else assert(not ns.Recorder and not AoEKingDB.diag) end
     assert(ns.Nav.PlaceAt(0, 0, 2, 2, 1))
     M.FireEvent("PLAYER_LOGOUT")
     assert(not M.userPin and not AoEKingDB.ownPin)

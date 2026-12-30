@@ -38,6 +38,8 @@ local function playerBuffs()
             local e = aura.expirationTime
             if e ~= nil and (isSecret(e) or type(e) ~= "number" or e <= 0) then e = nil end
             list[#list + 1] = { name = n, expires = e }
+        else
+            list.hidden = true -- a buff whose name the game hides now: an absent one cannot be told
         end
     end
     return list
@@ -53,6 +55,16 @@ local function totemBuff(totemName, buffs)
     return nil
 end
 C._totemBuff = totemBuff
+
+-- For the recording: does the player have this totem's buff now? true / false / nil (cannot be read), and the
+-- seconds left of it.
+function C.HasBuff(totemName)
+    local buffs = totemName and playerBuffs()
+    if not buffs then return nil end
+    local b = totemBuff(totemName, buffs)
+    if not b and buffs.hidden then return nil end
+    return b ~= nil, b and b.expires and b.expires - GetTime() or nil
+end
 
 function C.Reset() for k in pairs(state) do state[k] = nil end end
 
@@ -72,7 +84,7 @@ function C.Update(pn, pw, map)
     local buffs
     for _, reg in pairs(ns.Tracker.active) do
         -- after Totemic Call the place is our estimate, not a cast we saw: nothing is measured from it
-        if not reg.test and not reg.moved and reg.n and reg.map == map and reg.key and reg.name
+        if not reg.test and not reg.area and not reg.moved and reg.n and reg.map == map and reg.key and reg.name
             and now - (reg.created or now) >= MIN_AGE
             and (not reg.expires or reg.expires - now > END_GUARD)
             and not (state[reg.key] and state[reg.key].done) then

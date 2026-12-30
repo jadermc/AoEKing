@@ -52,7 +52,8 @@ def build(public):
     if any(Path(s).name != s or not s.endswith(".lua") for s in modules):
         raise ValueError("Unexpected addon manifest entry.")
     files = modules + ["Bindings.xml", "README.txt", "LICENSE.txt"]
-    files += sorted(p.relative_to(ROOT).as_posix() for kind in ("*.tga", "*.jpg") for p in (ROOT / "Media").glob(kind))
+    files += sorted(p.relative_to(ROOT).as_posix() for kind in ("*.tga", "*.jpg")
+                    for p in (ROOT / "Media").glob(kind) if p.name != "disc.tga")
     payload = {name: (ROOT / name).read_bytes() for name in files}
     payload["AoEKing.toc"] = ("\n".join(lines) + "\n").encode()
     buf = io.BytesIO()
@@ -84,7 +85,7 @@ def main():
     layout.add_argument("--public", action="store_true", help="Require a release manifest and omit developer modules.")
     opts = parser.parse_args()
     toc = (ROOT / "AoEKing.toc").read_text(encoding="utf-8")
-    version = re.search(r"^## Version: ([0-9]+\.[0-9]+\.[0-9]+(?:-beta[0-9]+)?)$", toc, re.M)[1]
+    version = re.search(r"^## Version: ([0-9]+(?:\.[0-9]+){2,3}(?:-beta[0-9]+)?)$", toc, re.M)[1]
     author = re.findall(r"^## Author:[ \t]*(.*)$", toc, re.M)
     if opts.public and (version.startswith("0.4.") or len(author) != 1
                         or author[0].strip().casefold() in {"", "aoe king"}):

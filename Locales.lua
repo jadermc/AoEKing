@@ -13,10 +13,24 @@ local HELP_CMDS = {
     "  /aoe record [s] | stop | clear  ",
     "  /aoe reset  ",
 }
+-- Locales load before the optional developer module. Build the lists once the
+-- commands for this package are registered, keeping each description with its command.
+local pendingHelp = {}
 function ns.BuildHelp(title, descr)
-    local t = { title }
-    for i, c in ipairs(HELP_CMDS) do t[#t + 1] = c .. "– " .. descr[i] end
-    return t
+    local lines = { title }
+    pendingHelp[lines] = descr
+    return lines
+end
+
+function ns.InitHelp(commands)
+    for lines, descr in pairs(pendingHelp) do
+        for i, c in ipairs(HELP_CMDS) do
+            if commands[c:match("/aoe (%w+)")] then
+                lines[#lines + 1] = c .. "– " .. descr[i]
+            end
+        end
+    end
+    pendingHelp = {}
 end
 ns.LOCALES = {}
 ns.language = "enUS"
@@ -37,7 +51,7 @@ end })
 ns.LOCALES.enUS = {
     LANGUAGE = "Language",
     NAME = "AoE King",
-    BLOCKED = "|cffff8866the game blocked an action and named AoE King (%s). Please send /aoe status to the author.|r",
+    BLOCKED = "|cffff8866the game blocked an action and named AoE King (%s). Please send /aoe diag to the author.|r",
     PROBE_START = "Camera probe: %d s. Stand still and do not touch the mouse or keys; the camera moves by itself and comes back.",
     PROBE_DONE = "Camera probe finished (%d frames). Type /reload to save it.",
     PROBE_COMBAT = "The camera probe only runs out of combat.",
@@ -60,15 +74,20 @@ ns.LOCALES.enUS = {
     NOTICE_RIGHTS = "All rights reserved. Free for personal use. Copying, modifying, redistributing or selling this addon requires the author's written permission.",
     NOTICE_TRADEMARK = "World of Warcraft is a trademark of Blizzard Entertainment, Inc. AoE King is independent and has no affiliation with or endorsement from Blizzard.",
     NOTICE_WORLD = "Open world only",
-    NOTICE_LIMITS = "Blizzard blocks position data inside dungeons, raids, battlegrounds and arenas, so ground circles disappear automatically there and work only in the open world. The visual filter also works in dungeons.",
+    NOTICE_LIMITS = "Ground circles appear in the open world when Blizzard provides position data. They are hidden in dungeons, raids, battlegrounds and arenas. The visual filter also works in dungeons.",
     NOTICE_DONT_SHOW = "Don't show this notice again",
     THEME = "Theme",
     THEME_FOREVER = "Forever",
     THEME_DARK = "Dark",
     THEME_CAVERNS = "Caverns of Time",
     VERSION_N = "Version %s",
-    FILL = "Fill",
-    OUTLINE_SHORT = "Thin outline",
+    EDGE = "Edge",
+    REACH_CAST = "At cast",
+    REACH_NOW = "Now",
+    REACH_UNKNOWN = "%d unknown",
+    REACH_PETS = "Pets",
+    TRAP_WAIT = "Waiting",
+    TRAP_ACTIVE = "Active",
     ICON_SHORT = "Totem icon",
     TIME_SHORT = "Time left",
     PARTY_SHORT = "Party inside",
@@ -100,7 +119,6 @@ ns.LOCALES.enUS = {
     NAV_ALWAYS = "Always",
     NAV_FREE = "If pin is free",
     NAV_OFF = "Off",
-    RADIUS_CHECK = "Measure each totem's area from your buff",
     AUTO_RECORD = "Record diagnostics for 2 minutes after login",
     RECORD_NOW = "Record 60 s now",
     OPEN_SETTINGS = "Open AoE King",
@@ -121,24 +139,18 @@ ns.LOCALES.enUS = {
     NORTH = "N",
     SETTINGS_TITLE = "AoE King – Settings",
     TAB_TOTEMS = "Totems",
+    LEGEND_SIZE = "Legend size",
     RADAR_ENABLED = "Top-down radar on",
     ONLY_WITH_TOTEM = "Show only with an active totem",
     LOCK_RADAR = "Lock radar position",
     ROTATE = "Rotate with your character",
     SHOW_GROUP = "Show group members",
     SHOW_LEGEND = "Show totem legend",
-    RADAR_SIZE = "Radar size",
-    RADAR_RANGE = "Visible range",
-    BACKGROUND = "Background darkness",
-    RADAR_FILL = "Radar area fill",
-    LEGEND_SIZE = "Legend size",
     GROUND_ENABLED = "Paint areas on the ground",
     AUTO_PLATES = "Turn on totem nameplates automatically",
-    SHOW_OUTLINE = "Show area outline",
     CENTER_ICON = "Totem icon in the center",
     CENTER_TIMER = "Time left in the center",
     CENTER_COUNTER = "How many of the group are inside",
-    FILL_OPACITY = "Fill opacity",
     OTHERS_TOTEMS = "Other Shamans' totems (party only) (experimental)",
     ENEMY_TOTEMS = "Enemy totems (red) (experimental)",
     COLOR_OTHERS = "Other Shamans",
@@ -172,8 +184,8 @@ ns.LOCALES.enUS = {
     RESET_DONE = "settings restored.",
     RESTORE_CONFIRM = "Click again to erase settings",
     RESET_CONFIRM = "this erases the settings of this character. Type /aoe reset again within %d seconds to confirm.",
-    FIRST_STEP = "to start, click the crown icon on the minimap, open the \"%s\" tab and click \"%s\".",
-    ERROR = "|cffff5555error|r in %s: %s (logged; /aoe status shows the latest)",
+    FIRST_STEP = "To get started, click the crown on the minimap and open the “%s” tab.",
+    ERROR = "|cffff5555error|r in %s: %s (logged; /aoe diag shows the latest)",
     FILES_MISSING = "|cffff8866this copy of the addon is incomplete. Missing: %s. Close the game, delete the folder Interface\\AddOns\\AoEKing and install the whole addon again.|r",
     OLD_ADDON = "|cffff8866the old \"Area Radar\" addon is also loaded. Delete its folder (Interface\\AddOns\\AreaRadar).|r",
     ST_POSITION = "position",
@@ -194,38 +206,31 @@ ns.LOCALES.enUS = {
     OPACITY_LIGHT = "Light",
     OPACITY_MEDIUM = "Medium",
     OPACITY_HIGH = "High",
-    OPACITY_EXTRA = "Very high",
+    OPACITY_EXTRA = "Very High",
     RESET_SIZES = "Reset all sizes",
     DEFAULT_MARK = "(default)",
     PLATES_SEEN = "%d nameplates on screen:",
     TOTEMS_HINT = "Area size of each totem you know. Adjust if Forever changed a value.",
-    NO_ANCHOR = "Your totem's nameplate is not on screen, so its area is hidden (drawing it would make it slide with the camera). /aoe plates shows what the addon sees.",
+    NO_ANCHOR = "Your totem's nameplate is not on screen, so its area is hidden.",
     RADIUS_MEASURED_FIXED = "%s: area measured in game from your buff: %d yd (table said %d). Corrected.",
     RADIUS_MEASURED_CUSTOM = "%s: area measured in game from your buff: %d yd. Your own size (%d yd) is kept.",
     REC_START = "Recording for %d s. Play normally: drop totems, walk, turn the camera. /aoe record stop ends it.",
     REC_DONE = "Recording finished (%d samples). Type /reload to save it to disk.",
     REC_EDGE = "Circles compared with the game %d times: off by %.1f pixels on average, %.1f at most.",
     REC_CLEARED = "Saved diagnostic recording cleared.",
-    COMING_SOON = "coming soon", PREVIEW_TITLE = "On the way",
-    PREVIEW_HINT = "Planned for this class. Nothing here is active yet.",
+    COMING_SOON = "coming soon",
     CLASS = { WARRIOR = "Warrior", PALADIN = "Paladin", HUNTER = "Hunter", ROGUE = "Rogue", PRIEST = "Priest",
-        SHAMAN = "Shaman", MAGE = "Mage", WARLOCK = "Warlock", DRUID = "Druid" },
-    PLAN = {
-        HUNTER = {
-            { "Dead zone and maximum range", "Rings around you at 8 yd and at your shooting range, on the ground." },
-            { "Trap circles", "How far each trap reaches when it goes off, with its arming time and how long it lasts." },
-            { "Pet distance", "A ring for how far your pet is, and a warning when it is too far." },
-            { "Before the pull", "Out of combat: aspect, ammo and a happy pet, in one glance." },
-        },
-        MAGE = {
-            { "Frost Nova and Arcane Explosion range", "A 10 yd ring around you, so you know who will be hit." },
-            { "Cone of Cold", "The cone drawn in front of you." },
-            { "Blink landing point", "Where you will land, 20 yd ahead." },
-            { "Before the pull", "Out of combat: armor, mana gem, food and water, in one glance." },
-        },
-    },
+        SHAMAN = "Shaman", MAGE = "Mage", WARLOCK = "Warlock", DRUID = "Druid", MISC = "Misc." },
     SHAMAN_COLORS_HINT = "Colors of the four elements.",
     SHAMAN_CIRCLE = "AoE circle around the totems",
+    AREA_CIRCLE = "Circle where you cast",
+    AREA_HINT = "The circle stays where you stood when you cast the spell and leaves when it ends.",
+    STATUS_WAITING_AREA = "Waiting for your spells",
+    STATUS_AREA = "Drawn on the ground · areas: %d",
+    STATUS_HIDDEN_AREA = "Your areas are not on screen",
+    SHOW_TEST_AREA = "Show test area",
+    TEST_AREA_ON = "test area on.",
+    TEST_AREA_OFF = "test area off.",
     ADVISOR_TITLE = "Cleansing totems warning",
     ADVISOR_HINT = "Shows Tremor, Poison Cleansing or Disease Cleansing Totem at the top of the screen when it would help. Learns which enemies fear, poison or sicken you. In dungeons the game hides the enemies' names from addons.",
     ADVISOR_ON = "Warn me", ADVISOR_SOUND = "Play a sound", ADVISOR_MOVE = "Move the warning", ADVISOR_LOCK = "Done moving",
@@ -257,6 +262,38 @@ ns.LOCALES.enUS = {
         diseaseclean = "Disease Cleansing Totem",
     },
     CIRCLE_COLORS = "Circle colors",
+    ICON_AREA = "Icon in the center",
+    AREA_AIMED = "where you aim",
+    AREA_MARK = "mark and time, no circle",
+    TRAP_HINT = "Use the green targeting circle when shown. The trap outline stays dashed until the game confirms it triggered.",
+    AIM_HINT = "Aim with the game’s green circle. After you click, the edge estimates the area on level ground.",
+    THROWN_ITEMS = "Thrown items (dynamite, bombs, grenades)",
+    HELPS_TITLE = "More help for this class",
+    HELP_GROUP_NAMES = "Names of who is outside",
+    HELP_FIRE_NOVA = "Edge of Fire Nova around the fire totem",
+    HELP_AURA_RING = "Edge of your aura around you (no fill)",
+    HELP_REACH_AURA = "Names of who is out of your aura",
+    HELP_REACH = "Names of who is out of reach: %s",
+    HELP_READY = { HUNTER = "Before the pull, out of combat: warn when aspect, ammo or a happy pet is missing", MAGE = "Before the pull, out of combat: warn when armor, mana gem, water or food is missing" },
+    HELP_PET_FAR = "Warn when your pet is too far",
+    HELP_OTHERS = "Circles of the totems of the Shaman in your party (experimental)",
+    NOTICE_HINT = "Names and notices show up in one line at the top of the screen, only when there is something to say.",
+    NOTICE_SAMPLE = "Drag this notice to move it.",
+    NOTICE_MOVE = "Move the notices",
+    WHO_OUT = "outside: %s",
+    PULL_LINE = "Before the pull: %s",
+    PULL_ASPECT = "no aspect",
+    PULL_NO_AMMO = "no ammo",
+    PULL_AMMO = "ammo: %d",
+    PULL_PET_DEAD = "pet is dead",
+    PULL_PET_ANGRY = "pet is unhappy",
+    PULL_PET_FINE = "pet could be happier",
+    PULL_ARMOR = "no armor spell",
+    PULL_GEM = "no mana gem",
+    PULL_WATER = "no water",
+    PULL_FOOD = "no food",
+    PET_FAR = "Pet too far: %s",
+    PET_NO_HEAL = "Pet out of reach of your heal",
 }
 ns.LOCALES.enUS.HELP = ns.BuildHelp("Commands (/aoe or /aoeking):", {
     "open settings",
