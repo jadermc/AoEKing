@@ -628,7 +628,7 @@ local function buildSidebar()
     local nick = side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     nick:SetPoint("BOTTOMLEFT", 16, 26)
     nick:SetJustifyH("LEFT")
-    nick:SetText("by Muumuuhummuh Bonebreaker")
+    nick:SetText("by GiantCrab")
     nick:SetTextColor(0.31, 0.64, 1.0)
     C._nick = nick
     local ver = label(side, "GameFontDisableSmall", "dim", function() return string.format(L.VERSION_N, ns.version or "?") end)
@@ -1095,7 +1095,7 @@ function C.FirstRun()
         return line
     end
     paragraph("GameFontNormalLarge", "text", textFor("NAME"), 24)
-    paragraph("GameFontHighlight", "accent", "© 2026 AoE King  ·  Muumuuhummuh Bonebreaker", 54)
+    paragraph("GameFontHighlight", "accent", "© 2026 AoE King  ·  GiantCrab", 54)
     panel.rights = paragraph("GameFontHighlight", "text", textFor("NOTICE_RIGHTS"), 82)
     paragraph("GameFontHighlightSmall", "muted", textFor("NOTICE_TRADEMARK"), 146)
     local rule = hline(panel, "line")

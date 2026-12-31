@@ -1,4 +1,5 @@
 local _, ns = ...
+ns.languages[#ns.languages + 1] = { code = "ruRU", name = "Русский", flags = { "RU" } }
 
 ns.LOCALES.ruRU = {
     LANGUAGE = "Язык",

@@ -1,4 +1,5 @@
 local _, ns = ...
+ns.languages[#ns.languages + 1] = { code = "ptBR", name = "Português (Brasil)", flags = { "BR" } }
 
 ns.LOCALES.ptBR = {
     LANGUAGE = "Idioma",
@@ -260,3 +261,26 @@ ns.LOCALES.ptBR.HELP = ns.BuildHelp("Comandos (/aoe ou /aoeking):", {
     "grava medições para o desenvolvedor (depois /reload)",
     "volta tudo ao padrão",
 })
+
+-- Client tooltip inputs apply even when the interface is set to another language.
+ns.LocalYardPattern = "(%d+) jardas?"
+ns.StatRadiusPatterns = {
+    "aumenta%a* em ([%d%.%,]+) a for\195\167a.-em um raio de ([%d%.%,]+) ?m[%s%.,;:!%)]",
+    "aumenta%a* em ([%d%.%,]+) a agilidade.-em um raio de ([%d%.%,]+) ?m[%s%.,;:!%)]",
+}
+
+-- Stored v0.3 keys are fixed input data. Never translate them.
+ns.LegacyProfilesKey = "perfis"
+ns.LegacyKeys = {
+    ["perfis"] = "profiles", ["ativo"] = "enabled", ["soComTotem"] = "onlyWithTotem", ["travado"] = "locked", ["girar"] = "rotate",
+    ["grupo"] = "group", ["legenda"] = "legend", ["tamanho"] = "size", ["alcance"] = "range", ["fundo"] = "background",
+    ["preenchimento"] = "fill", ["escalaLegenda"] = "legendScale", ["ponto"] = "point", ["relPonto"] = "relPoint",
+    ["cores"] = "colors", ["raios"] = "radii", ["chao"] = "ground", ["autoPlacas"] = "autoPlates",
+    ["autoCalibrar"] = "autoCalibrate", ["suavizar"] = "smooth", ["semPlaca"] = "keepWithoutPlate", ["estimar"] = "estimate",
+    ["inclinacao"] = "tilt", ["alturaPlaca"] = "plateHeight", ["alturaCamera"] = "cameraHeight", ["opacidade"] = "opacity",
+    ["anel"] = "outline", ["iconeCentro"] = "centerIcon", ["tempo"] = "timer", ["contador"] = "counter", ["outros"] = "others",
+    ["corOutros"] = "othersColor", ["inimigos"] = "enemies", ["corInimigos"] = "enemiesColor", ["circuloProprio"] = "selfCircle",
+    ["raioProprio"] = "selfRadius", ["corProprio"] = "selfColor", ["duracaoMarca"] = "markDuration", ["raioMarca"] = "markRadius",
+    ["corMarca"] = "markColor", ["cvarsOriginais"] = "savedCVars", ["minimapa"] = "minimap",
+}
+ns.LegacyDropped = { ["ajuste"] = true, ["estilo"] = true, ["marcador"] = true, ["spriteCentral"] = true, ["radiusScale"] = true }

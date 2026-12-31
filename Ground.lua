@@ -47,15 +47,13 @@ function G.Project(c, n, w, z)
         cosYaw, sinYaw, cosPitch, sinPitch = cos(yaw), sin(yaw), cos(pitch), sin(pitch)
         lastYaw, lastPitch = yaw, pitch
     end
-    local Fn, Fw = cosYaw, sinYaw                  -- forward
-    local Rn, Rw = Fw, -Fn                         -- right
-    local cp, sp = cosPitch, sinPitch
-    local Cn, Cw, Cz = -zoom * cp * Fn, -zoom * cp * Fw, c.target + zoom * sp
-    local vn, vw, vz = n - Cn, w - Cw, z - Cz
-    local forward = vn * Fn + vw * Fw
-    local xc = vn * Rn + vw * Rw
-    local yc = forward * sp + vz * cp
-    local zc = forward * cp - vz * sp
+    -- Transform about the look-at point. Zoom translates along the optical
+    -- axis only, so there is no need to build a camera position per point.
+    local forward = n*cosYaw+w*sinYaw
+    local dz = z-c.target
+    local xc = n*sinYaw-w*cosYaw
+    local yc = forward*sinPitch+dz*cosPitch
+    local zc = zoom+forward*cosPitch-dz*sinPitch
     if zc < 0.3 then return nil end
     return c.cx + c.f * xc / zc, c.cy + c.f * yc / zc, zc
 end
@@ -458,11 +456,14 @@ end
 
 -- The outline is drawn with Line objects of a fixed thickness in screen pixels along the projected
 -- circle: thin at any size (a stretched ring texture got thick on big areas, 18:18).
-local SEGMENTS = 36 -- 0.4.23: 56 -> 36 (a 500 px circle stays round within ~2 px; 40% fewer calls)
+local SEGMENTS = 36 -- ten-degree sectors also keep the original rhythm of waiting traps
+G.SECTORS = SEGMENTS
+G.CURVE_PX = 0.32 -- maximum curve-to-chord distance in physical pixels before endpoint caching
+G.MAX_LINES = 384 -- per-area ceiling, including reserve for completing the remaining sectors
 G.OUTLINE_PX = 1.5
 
 -- 0.4.16: no snapping to the screen's pixel grid. By default the game rounds every piece to whole pixels, so a
--- thin line whose true place moves by 0.3 px jumps a full pixel, and back: the shimmer ("as linhas oscilando")
+-- thin line whose true place moves by 0.3 px jumps a full pixel, and back: the shimmer
 -- in the player's 19:52 video, where the camera was still and the arcs moved only 0.5-1 px.
 local function smooth(obj)
     if obj.SetSnapToPixelGrid then pcall(obj.SetSnapToPixelGrid, obj, false) end
@@ -478,7 +479,7 @@ local function same(a, b) return a ~= nil and b ~= nil and abs(a - b) < EPS end
 local function show(r) if not r._on then r._on = true r:Show() end end
 local function hide(r) if r._on ~= false then r._on = false r:Hide() end end
 G._show, G._hide = show, hide
-G.calls = 0 -- pieces sent to the game (measured by the developer panel)
+G.calls = 0 -- geometry/text updates sent to the game (two endpoint writes per moving line)
 
 local function newDrawing(id)
     local d = { lines = {} }
@@ -948,6 +949,12 @@ local function drawRing(d, base, a, ox, oy, cr, line, z)
     return true
 end
 
+local function drawingScale(d)
+    local ok, es = pcall(d.box.GetEffectiveScale, d.box)
+    if ok and not isSecret(es) and type(es) == "number" and es > 0 and es < math.huge then return es end
+    return 1
+end
+
 -- Draws one area (center relative to the player). ox/oy: fine correction from the nameplate.
 local function drawArea(id, base, a, ox, oy, used)
     local c = ns.db.ground
@@ -973,15 +980,23 @@ local function drawArea(id, base, a, ox, oy, used)
     elseif (a.radius or 0) > 0 then
         hideRing(d)
         -- nothing that shapes the area changed (still camera, parked marker): the pieces stay as they are
-        local sig = string.format("%.5f|%.5f|%.4f|%.4f|%.3f|%.3f|%.3f|%.4f|%.4f|%.3f|%.2f|%.2f|%.4f|%s|%s|%s|%s|%s",
-            base.yaw or 0, base.pitch or 0, base.zoom or 0, base.target or 0, base.f or 0, base.cx or 0, base.cy or 0,
-            a.n, a.w, a.radius, ox, oy, line, tostring(cr[1]), tostring(cr[2]), tostring(cr[3]),
-            tostring(d.attached), tostring(#d.lines))
-        if sig == d.sig and d.waiting == a.waiting then
+        local scale = drawingScale(d)
+        local sig = d.sig
+        if sig and sig.yaw == base.yaw and sig.pitch == base.pitch and sig.zoom == base.zoom
+            and sig.target == base.target and sig.f == base.f and sig.cx == base.cx and sig.cy == base.cy
+            and sig.n == a.n and sig.w == a.w and sig.radius == a.radius and sig.ox == ox and sig.oy == oy
+            and sig.r == cr[1] and sig.g == cr[2] and sig.b == cr[3] and sig.line == line
+            and sig.attached == d.attached and sig.scale == scale and sig.waiting == a.waiting then
             n = d.n or 0
         else
+            sig = sig or {}
             d.sig, d.waiting = sig, a.waiting
-            n = G.DrawOutline(d, base, a.n, a.w, a.radius, ox, oy, cr, line, a.waiting)
+            sig.yaw, sig.pitch, sig.zoom, sig.target = base.yaw, base.pitch, base.zoom, base.target
+            sig.f, sig.cx, sig.cy = base.f, base.cx, base.cy
+            sig.n, sig.w, sig.radius, sig.ox, sig.oy = a.n, a.w, a.radius, ox, oy
+            sig.r, sig.g, sig.b, sig.line = cr[1], cr[2], cr[3], line
+            sig.attached, sig.scale, sig.waiting = d.attached, scale, a.waiting
+            n = G.DrawOutline(d, base, a.n, a.w, a.radius, ox, oy, cr, line, a.waiting, scale)
             d.n = n
         end
     else
@@ -1067,67 +1082,222 @@ local function drawArea(id, base, a, ox, oy, used)
     d.cx, d.cy = cx, cy
 end
 
--- The circle's edge projected point by point and joined with thin lines (fixed pixel thickness).
--- Returns how many of its pieces are in front of the camera (on the screen or beyond its edges).
-local edgeCos, edgeSin = {}, {} -- the outline's points never change their angle
+-- Project the *arc*, not just a fixed polygon. Use homogeneous screen coordinates
+-- (x*depth, y*depth, depth) until after culling: an arc can cross the screen or the
+-- near plane even when neither endpoint is visible. No tables per subdivision.
+local edgeCos, edgeSin, midFactor, tangentFactor = {}, {}, {}, {}
+local MAX_DEPTH = 16
 for k = 0, SEGMENTS do
     local t = 2 * math.pi * k / SEGMENTS
     edgeCos[k], edgeSin[k] = cos(t), sin(t)
 end
-function G.DrawOutline(d, c, tn, tw, r, ox, oy, cr, alpha, dashed)
-    local SW, SH = (UIParent:GetWidth() or 1e5) + 2, (UIParent:GetHeight() or 1e5) + 2
-    local scale = 1
-    local ok, es = pcall(d.box.GetEffectiveScale, d.box)
-    if ok and type(es) == "number" and es > 0 then scale = es end
-    local thick = G.OUTLINE_PX / scale
-    local px, py, pmx, pmy
-    local n, sent = 0, 0
-    local box = d.box
-    local red, green, blue = G.EdgeColor(cr[1], cr[2], cr[3])
-    for k = 0, SEGMENTS do
-        local x, y, zc = G.Project(c, tn + r * edgeCos[k], tw + r * edgeSin[k], 0)
-        if x and zc < G.NEAR then x = nil end
-        local mx, my = x, y -- the camera model's screen (for the off-screen test, also on a plate)
-        if x then x, y = x + ox, y + oy end
-        if k > 0 then
-            local ln = d.lines[k]
-            if px and x then n = n + 1 end
-            -- a segment wholly beyond one screen edge is not drawn (big areas are mostly off screen when the
-            -- camera is low: 0.4.18 updated ~690 pieces a frame while turning, half of them invisible)
-            local off = pmx and mx and ((pmx < -2 and mx < -2) or (pmx > SW and mx > SW)
-                or (pmy < -2 and my < -2) or (pmy > SH and my > SH))
-            if px and x and not off and (not dashed or k % 2 == 1) then
-                local L = ln._k
-                if not L then L = {} ln._k = L end
-                -- "not same(...)" written out: 5 calls less per segment
-                local a, b, e, f = L.a, L.b, L.c, L.d
-                local new = L.box ~= box
-                if new or not (a - px < EPS and px - a < EPS and b - py < EPS and py - b < EPS) then
-                    ln:SetStartPoint("BOTTOMLEFT", box, px, py)
-                    L.a, L.b = px, py
-                    sent = sent + 1
+local MAX_DIVISIONS = 2 ^ MAX_DEPTH
+for depth = 0, MAX_DEPTH do
+    for _,div in ipairs({2^depth, 3*2^depth}) do
+        local q = cos(math.pi / SEGMENTS / div)
+        midFactor[div], tangentFactor[div] = 0.5/q, 0.5/(q*q)
+    end
+end
+local sectorAngle = 2*math.pi/SEGMENTS
+local thirdA = sin(sectorAngle*2/3)/sin(sectorAngle)
+local thirdB = sin(sectorAngle/3)/sin(sectorAngle)
+local thirdC = 1-thirdA-thirdB
+-- The sector is a rational quadratic with middle weight cos(half angle).
+-- Its homogeneous determinant is independent of the sector's start angle.
+local half = sectorAngle/2
+local middle = cos(half)
+local uniformK = sin(half)*half*half/2
+local uniform = {}
+for _,count in ipairs({2,3,4,6,8}) do
+    local w = {}
+    for j=1,count-1 do
+        local a = sin(sectorAngle*(count-j)/count)/sin(sectorAngle)
+        local b = sin(sectorAngle*j/count)/sin(sectorAngle)
+        w[4*j-3],w[4*j-2],w[4*j-1],w[4*j] = a,b,1-a-b,j/count
+    end
+    uniform[count] = w
+end
+
+local function stroke(s, lo, hi, x, y, u, v)
+    -- Keep one fixed slot per sector (its last edge). Pool extra lines across frames.
+    local i = s.sector
+    s.visible = true
+    if hi == i then
+        s.drawn = true
+    else
+        i = s.used + 1
+        if i > G.MAX_LINES then s.overflow = true return end
+        s.used = i
+    end
+    local ln = s.lines[i]
+    if not ln then
+        ln = smooth(s.box:CreateLine(nil, "BORDER"))
+        s.lines[i] = ln
+    end
+    local L = ln._k
+    if not L then L = {} ln._k = L end
+    L.lo, L.hi = lo, hi
+    local new, eps = L.box ~= s.box, s.eps
+    local a, b, c, e = L.a, L.b, L.c, L.d
+    if new or a-x >= eps or x-a >= eps or b-y >= eps or y-b >= eps then
+        ln:SetStartPoint("BOTTOMLEFT", s.box, x, y)
+        L.a, L.b = x, y
+        s.sent = s.sent + 1
+    end
+    if new or c-u >= eps or u-c >= eps or e-v >= eps or v-e >= eps then
+        ln:SetEndPoint("BOTTOMLEFT", s.box, u, v)
+        L.c, L.d = u, v
+        s.sent = s.sent + 1
+    end
+    if new then L.box = s.box end
+    if L.style ~= s.style then
+        ln:SetThickness(s.thick)
+        ln:SetColorTexture(s.r, s.g, s.b, s.alpha)
+        L.style = s.style
+    end
+    if not ln._on then ln._on = true ln:Show() end
+end
+
+-- Endpoints A,B and their tangent intersection H bound the rational quadratic arc.
+-- Its maximum screen distance from chord AB is bounded by the distance of H to AB
+-- times H's maximum normalized weight, <= Hz / (Hz + min(Az,Bz)).
+local function arc(s, div, lo, hi, ax, ay, az, bx, by, bz)
+    local dx, dy, dz = ax + bx - 2 * s.x, ay + by - 2 * s.y, az + bz - 2 * s.z
+    local t = tangentFactor[div]
+    local hx, hy, hz = s.x + t * dx, s.y + t * dy, s.z + t * dz
+    if az < G.NEAR and bz < G.NEAR and hz < G.NEAR then return end
+    if (ax < s.left*az and bx < s.left*bz and hx < s.left*hz)
+        or (ax > s.right*az and bx > s.right*bz and hx > s.right*hz)
+        or (ay < s.bottom*az and by < s.bottom*bz and hy < s.bottom*hz)
+        or (ay > s.top*az and by > s.top*bz and hy > s.top*hz) then return end
+
+    if az >= G.NEAR and bz >= G.NEAR and hz >= G.NEAR then
+        local x, y, u, v = ax / az, ay / az, bx / bz, by / bz
+        if div == 1 and x>=s.left and x<=s.right and y>=s.bottom and y<=s.top
+            and u>=s.left and u<=s.right and v>=s.bottom and v<=s.top
+            and s.used < G.MAX_LINES-SEGMENTS-MAX_DEPTH-8 then
+            -- The projected tangents enclose the directions of every subarc.
+            -- For an acute cone, the distance to a child chord equals the
+            -- distance to its line. Bound the length below by projecting its
+            -- three derivative controls onto AB, and depth by the least weight.
+            local dx,dy = bx*az-ax*bz,by*az-ay*bz
+            local a,b = hx*az-ax*hz,hy*az-ay*hz
+            local p,q = bx*hz-hx*bz,by*hz-hy*bz
+            local depth = az < bz and az or bz
+            if hz*middle < depth then depth=hz*middle end
+            local e,f = (a*dx+b*dy)*middle,(p*dx+q*dy)*middle
+            local len2 = dx*dx+dy*dy
+            local speed = e<f and e or f
+            if speed > len2/2 then speed=len2/2 end
+            local err = s.err*len2
+            local bound = a*p+b*q>0 and depth*speed or 0
+            bound = bound*bound
+            if err>0 and err <= bound then
+                stroke(s,lo,hi,x,y,u,v)
+                return
+            elseif err>0 and err <= bound*4096 then
+                local cx, cy, cz = s.x,s.y,s.z
+                local count = err<=16*bound and 2 or err<=81*bound and 3 or err<=256*bound and 4
+                    or err<=1296*bound and 6 or 8
+                local weights = uniform[count]
+                local prev = lo
+                for j=1,#weights,4 do
+                    local l,r,h = weights[j],weights[j+1],weights[j+2]
+                    local z = l*az+r*bz+h*cz
+                    local nx,ny = (l*ax+r*bx+h*cx)/z, (l*ay+r*by+h*cy)/z
+                    local k = lo+weights[j+3]
+                    stroke(s,prev,k,x,y,nx,ny)
+                    x,y,prev = nx,ny,k
                 end
-                if new or not (e - x < EPS and x - e < EPS and f - y < EPS and y - f < EPS) then
-                    ln:SetEndPoint("BOTTOMLEFT", box, x, y)
-                    L.c, L.d = x, y
-                    sent = sent + 1
-                end
-                if new then L.box = box end
-                if L.t ~= thick and not same(L.t, thick) then ln:SetThickness(thick) L.t = thick end
-                if L.r ~= red or L.g ~= green or L.bl ~= blue or L.al ~= alpha then
-                    ln:SetColorTexture(red, green, blue, alpha)
-                    L.r, L.g, L.bl, L.al = red, green, blue, alpha
-                end
-                if not ln._on then show(ln) end
-            else
-                hide(ln)
+                stroke(s,prev,hi,x,y,u,v)
+                return
             end
         end
-        px, py = x, y
-        pmx, pmy = mx, my
+        local ex, ey = u - x, v - y
+        local px, py = hx / hz - x, hy / hz - y
+        local dot, len2 = ex * px + ey * py, ex * ex + ey * ey
+        local limit = s.tol * (1 + (az < bz and az or bz) / hz)
+        local err2, bound2 = 0, limit*limit
+        if dot > 0 and dot < len2 then
+            local cross = px * ey - py * ex
+            err2, bound2 = cross*cross, bound2*len2
+        else
+            if dot >= len2 then px, py = px - ex, py - ey end
+            err2 = px*px + py*py
+        end
+        if err2 <= bound2 or div >= MAX_DIVISIONS or s.used >= G.MAX_LINES - SEGMENTS - MAX_DEPTH then
+            stroke(s, lo, hi, x, y, u, v)
+            return
+        end
+        -- Three subarcs often suffice where repeated bisection would draw
+        -- four (or six instead of eight). Test every child to the same tolerance.
+        if div == 1 and ((err2 > 16*bound2 and err2 < 78*bound2)
+            or (err2 > 256*bound2 and err2 < 1240*bound2)) then
+            local p, q = lo+1/3, hi-1/3
+            local ox,oy,oz = thirdC*s.x,thirdC*s.y,thirdC*s.z
+            local x1,y1,z1 = thirdA*ax+thirdB*bx+ox, thirdA*ay+thirdB*by+oy, thirdA*az+thirdB*bz+oz
+            local x2,y2,z2 = thirdB*ax+thirdA*bx+ox, thirdB*ay+thirdA*by+oy, thirdB*az+thirdA*bz+oz
+            arc(s, 3, lo, p, ax, ay, az, x1, y1, z1)
+            arc(s, 3, p, q, x1, y1, z1, x2, y2, z2)
+            arc(s, 3, q, hi, x2, y2, z2, bx, by, bz)
+            return
+        end
     end
-    G.calls = G.calls + sent
-    return n
+    if div >= MAX_DIVISIONS then return end -- sub-pixel sliver crossing the near plane
+    t = midFactor[div]
+    local mx, my, mz = s.x + t*dx, s.y + t*dy, s.z + t*dz
+    local mid = (lo+hi)*0.5
+    arc(s, div*2, lo, mid, ax, ay, az, mx, my, mz)
+    arc(s, div*2, mid, hi, mx, my, mz, bx, by, bz)
+end
+
+function G.DrawOutline(d, c, tn, tw, r, ox, oy, cr, alpha, dashed, scale)
+    scale = scale or drawingScale(d)
+    local s = d.edge or {}
+    d.edge = s
+    s.box, s.lines, s.used, s.visible, s.sent, s.overflow = d.box,d.lines,SEGMENTS,false,0,nil
+    s.eps = EPS / scale
+    s.tol = G.CURVE_PX / scale
+    local red,green,blue = G.EdgeColor(cr[1],cr[2],cr[3])
+    local thick = G.OUTLINE_PX/scale
+    if s.r~=red or s.g~=green or s.b~=blue or s.alpha~=alpha or s.thick~=thick then
+        s.style = (s.style or 0)+1
+        s.r,s.g,s.b,s.alpha,s.thick = red,green,blue,alpha,thick
+    end
+    -- Attached lines have plate-relative coordinates. In that case cull in the
+    -- camera model, never by measuring the protected frame.
+    local pad = 2 / scale
+    local x0, y0 = d.attached and ox or 0, d.attached and oy or 0
+    s.left, s.right = x0 - pad, x0 + UIParent:GetWidth() + pad
+    s.bottom, s.top = y0 - pad, y0 + UIParent:GetHeight() + pad
+    local cy, sy, cp, sp = cos(c.yaw), sin(c.yaw), cos(c.pitch), sin(c.pitch)
+    local cx, py, f = c.cx+ox,c.cy+oy,c.f
+    s.err = (uniformK*f*f*r*r*(c.target+c.zoom*sp)/s.tol)^2
+    local fwd = tn * cy + tw * sy
+    s.z = c.zoom + fwd * cp + c.target * sp
+    s.x = cx * s.z + f * (tn * sy - tw * cy)
+    s.y = py * s.z + f * (fwd * sp - c.target * cp)
+    local ax, ay, az, n = nil, nil, nil, 0
+    for k = 0, SEGMENTS do
+        local north, west = r * edgeCos[k], r * edgeSin[k]
+        local forward = north * cy + west * sy
+        local z = forward * cp
+        local bx = s.x + cx * z + f * (north * sy - west * cy)
+        local by = s.y + py * z + f * forward * sp
+        local bz = s.z + z
+        if k > 0 then
+            s.sector, s.drawn = k, false
+            if az >= G.NEAR and bz >= G.NEAR then n = n + 1 end
+            if not dashed or k % 2 == 1 then
+                arc(s, 1, k-1, k, ax, ay, az, bx, by, bz)
+            end
+            if not s.drawn then hide(d.lines[k]) end
+        end
+        ax, ay, az = bx, by, bz
+    end
+    for i = s.used + 1, #d.lines do hide(d.lines[i]) end
+    G.calls = G.calls + s.sent
+    return s.visible and math.max(1,n) or n
 end
 
 -- Screen position of a nameplate, or nil when the game refuses to measure it ("Can't measure

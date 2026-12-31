@@ -59,7 +59,7 @@ return function(test, setup, M, current, eq, truthy, near)
     test("cinema: dungeon transitions preserve the effect and raid entry stops it", function()
         local f, b = open()
         current().Config._languageRows.ptBR:Click()
-        eq(current().Config._nick._text, "by Muumuuhummuh Bonebreaker")
+        eq(current().Config._nick._text, "by GiantCrab")
         truthy(not b.warning:IsShown())
         b:Click()
         local saved = AoEKingDB.cinemaRestore
@@ -255,7 +255,7 @@ return function(test, setup, M, current, eq, truthy, near)
         ns.Config.Open("welcome")
         local C = ns.Config
         local nick = C._nick
-        eq(nick._text, "by Muumuuhummuh Bonebreaker")
+        eq(nick._text, "by GiantCrab")
         eq(nick._parent, C._languageButton._parent)
         local p, b = nick._points[1], C._languageButton._points[1]
         eq(p[1], "BOTTOMLEFT")

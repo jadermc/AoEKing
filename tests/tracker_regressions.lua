@@ -136,7 +136,7 @@ return function(test, setup, M, current, cast, visibleCount, eq, near, truthy, o
         local ns = current()
         local reg, d = ns.Tracker.active[slot], ns.Ground._drawings["e" .. slot]
         local lines = d and d.lines or {}
-        local count = max(#lines, 32)
+        local count = ns.Ground.SECTORS -- same world-space checkpoints regardless of refinement
         local worst, sum, n, visible = 0, 0, 0, 0
         for k = 1, count do
             local a = 2 * pi * k / count

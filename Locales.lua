@@ -36,11 +36,6 @@ ns.LOCALES = {}
 ns.language = "enUS"
 ns.languages = {
     { code = "enUS", name = "English", flags = { "US", "GB" } },
-    { code = "deDE", name = "Deutsch", flags = { "DE" } },
-    { code = "frFR", name = "Français", flags = { "FR" } },
-    { code = "ruRU", name = "Русский", flags = { "RU" } },
-    { code = "ptBR", name = "Português (Brasil)", flags = { "BR" } },
-    { code = "esES", name = "Español", flags = { "ES" } },
 }
 
 -- Modules keep this table across language changes. Never give English its own fallback.

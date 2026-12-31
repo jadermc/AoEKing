@@ -1,14 +1,14 @@
-# AoE King — World of Warcraft: Forever (v1.1.0.0)
+# AoE King — World of Warcraft: Forever (v1.1.1.0)
 
 ![AoE King: Welcome, travelers, join me by my campfire](docs/images/cover-welcome.jpg)
 
-*Welcome, travelers, join me by my campfire.* *(Campfire illustration created with AI-assisted artwork.)*
+*Welcome, travelers, join me by my campfire.*
 
-Created by **Muumuuhummuh Bonebreaker** for **World of Warcraft: Forever** (`1.60.1`, `Interface: 16001`).
+Created by **GiantCrab** for **World of Warcraft: Forever** (`1.60.1`, `Interface: 16001`).
 
 **AoE King** paints the estimated reach of your area abilities on the ground (only on your screen), class by class, with live countdown timers, party-in-range counters and names, an optional top-down radar, cleansing alerts, and an experimental visual filter.
 
-**All nine classes are in since 1.1.0.0**, and so are dynamite, bombs and grenades.
+**New in 1.1.1.0** — Circles stay round when you move close to the edge. The addon draws shorter segments where the curve needs them and skips arcs outside the screen. [Read the release notes](release/curseforge-changelog.md).
 
 > **Open-world limit:** Blizzard hides player positions inside dungeons, raids, battlegrounds, and arenas, so ground circles work in the open world only and hide automatically inside instances (with a short one-time chat notice). The experimental visual filter also works in dungeons.
 
@@ -16,7 +16,7 @@ Created by **Muumuuhummuh Bonebreaker** for **World of Warcraft: Forever** (`1.6
 
 ## Download & Automatic Updates
 
-AoE King **1.1.0.0 (Stable Release)** is published simultaneously to all three official channels on every release:
+AoE King **1.1.1.0** is sent to all three channels in one release. Each platform controls when its download becomes available.
 
 - **Wago Addons (Wago App & instant download):** https://addons.wago.io/addons/aoeking
 - **CurseForge (CurseForge App):** https://www.curseforge.com/wow/addons/aoe-king *(Project ID `1898497`)*
@@ -47,7 +47,7 @@ Type `/aoe` (or `/aoeking`) in chat for the full command list:
 
 ---
 
-## What's Included in 1.1.0.0
+## What's Included in 1.1.1.0
 
 | Class | On from the start | Optional |
 |---|---|---|
@@ -62,12 +62,12 @@ Type `/aoe` (or `/aoeking`) in chat for the full command list:
 | **Warrior** | Reach of Battle Shout | |
 | **Misc.** (every class) | | 35 kinds of dynamite, bombs, grenades and the like |
 
-The optional ones are off until you turn them on. What changed in this version: [release notes](release/curseforge-changelog.md).
+Optional features stay off until you turn them on.
 
 - **Ground Circles:** Live 3D projection of each active totem or area with your colors, four edge strengths (Light, Medium, High, Very High), icon, and remaining timer. Only the edge is drawn, the ground inside stays clear.
 - **Aimed Spells & Thrown Items:** Aim with the game's green circle. The addon's circle goes where you let go of the mouse button, the same spot the game uses. It is estimated on level ground.
 - **Reach Notices:** One movable line with who is out of reach of your aura, shout or group heal, when your pet is too far, and what is missing before the pull (Hunter and Mage).
-- **Automatic Spell-ID Range Detection:** Reads spell radii dynamically from live spell tooltips by Spell ID across all 6 supported languages (`enUS`, `ptBR`, `deDE`, `esES`/`esMX`, `frFR`, `ruRU`), including automatic handling of swapped `ptBR` tooltip numbers on Strength of Earth and Grace of Air.
+- **Automatic Spell-ID Range Detection:** Reads spell radii dynamically from live spell tooltips by Spell ID across all 6 supported languages (`enUS`, `ptBR`, `deDE`, `esES`/`esMX`, `frFR`, `ruRU`), including automatic handling of swapped tooltip numbers on Strength of Earth and Grace of Air.
 - **Accurate Camera & Waypoint Tracking:** Follows camera turns, tilts, zoom, running, jumping, and `Totemic Call`. While you aim or have an area up, it keeps the map waypoint a few yards in front of you. Your personal pin and nameplate settings are restored automatically.
 - **Cleansing Advisor:** Movable visual/audio reminder suggesting Tremor, Poison Cleansing, or Disease Cleansing Totem when a dispellable effect is detected.
 - **Experimental Visual Filter:** Try **DO NOT CLICK HERE (experimental)** on the Welcome tab for `2x`, `5x`, `8x`, and `10x` visual presets (works in the open world and dungeons outside combat, and restores your graphics CVars cleanly on exit).
@@ -83,7 +83,7 @@ The optional ones are off until you turn them on. What changed in this version: 
 |---|---|
 | ![Fire Totem ground circle](https://media.forgecdn.net/attachments/2474/616/screenshot-fire-totem-jpg.jpg) | ![Earth Totem ground circle](https://media.forgecdn.net/attachments/2474/617/screenshot-earth-totem-jpg.jpg) |
 
-*AI-assisted artistic edits of real in-game footage: interface removed and scenery retouched. Actual in-game look differs.*
+*These images use edited game footage. The interface was removed and the scenery retouched.*
 
 ---
 
@@ -93,7 +93,7 @@ Click **DO NOT CLICK HERE (experimental)** on the Welcome tab out of combat (ope
 
 ![Campfire illustration with the experimental filter on](docs/images/cover-welcome-lit.jpg)
 
-*Campfire illustration (AI-assisted artwork) shown on the Welcome tab when the visual filter is active — not an in-game screenshot.*
+*The Welcome tab shows this campfire illustration when the visual filter is active.*
 
 ---
 

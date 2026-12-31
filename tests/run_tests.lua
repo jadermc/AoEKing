@@ -82,10 +82,13 @@ local function setup(opts)
     if opts.normalized then GetNormalizedRealmName = function() return opts.normalized end end
     if opts.userPin then M.userPin = opts.userPin end -- the game keeps the map pin across a /reload
     local modules = files
-    if opts.playerBuild then
+    if opts.playerBuild or opts.englishOnly then
         modules = {}
         for _, name in ipairs(files) do
-            if name ~= "Dev.lua" and name ~= "Probe.lua" then modules[#modules + 1] = name end
+            local dev = name == "Dev.lua" or name == "Probe.lua"
+            if not (opts.playerBuild and dev) and not (opts.englishOnly and name:match("^Locale%-")) then
+                modules[#modules + 1] = name
+            end
         end
     end
     ns = M.Load(".", modules)
@@ -179,6 +182,15 @@ test("geo: radius read from the spell text (several languages)", function()
 end)
 
 -- 2. Startup ---------------------------------------------------------------
+test("login: English commands and radius parsing work without translation files", function()
+    setup({playerBuild = true, englishOnly = true})
+    eq(ns.language, "enUS")
+    eq(#ns.languages, 1)
+    eq(ns.Geo.RadiusFromText("party members within 20 yards"), 20)
+    eq(ns.Geo.RadiusFromText("no range"), nil)
+    eq(#ns.log, 0)
+end)
+
 test("login: profile, radar, events and game options", function()
     setup()
     truthy(ns.db and ns.db.size == 220, "default profile")
@@ -962,7 +974,7 @@ local function maxError(d, tn, tw, radius, camera, ox, oy)
     for i, line in ipairs(d.lines) do
         if line:IsShown() then
             for j, point in ipairs({ line._start, line._end }) do
-                local angle = 2 * math.pi * (i + j - 2) / #d.lines
+                local angle = 2 * math.pi * (j == 1 and line._k.lo or line._k.hi) / ns.Ground.SECTORS
                 local x, y = ns.Ground.Project(camera, tn + radius * math.cos(angle), tw + radius * math.sin(angle), 0)
                 if x then
                     local dx, dy = x - point[1] - (ox or 0), y - point[2] - (oy or 0)
@@ -1740,7 +1752,7 @@ local function outlineError(d, tn, tw, r)
     local c = trueCam()
     for k, ln in ipairs(d.lines) do
         if ln:IsShown() and ln._end then
-            local t = 2 * math.pi * k / #d.lines
+            local t = 2 * math.pi * ln._k.hi / ns.Ground.SECTORS
             local x, y = ns.Ground.Project(c, tn + r * math.cos(t), tw + r * math.sin(t), 0)
             -- only what the player sees: points on the screen (far behind/at the camera plane they fly off)
             if x and x > 0 and x < 1920 and y > 0 and y < 1080 then
@@ -2350,7 +2362,7 @@ test("0.4.23 fixed pin + plate: the totem's plate becomes the circle (name and b
         local worst, n = 0, 0
         for k, ln in ipairs(d.lines) do
             if ln:IsShown() and ln._end then
-                local t = 2 * math.pi * k / #d.lines
+                local t = 2 * math.pi * ln._k.hi / ns.Ground.SECTORS
                 local rx, ry = ns.Ground.Project(trueCam(), 12 + 20 * math.cos(t), 4 + 20 * math.sin(t), 0)
                 if rx and rx > 0 and rx < 1920 and ry > 0 and ry < 1080 then
                     local ex, ey = plate._cx + ln._end[1], plate._cy + ln._end[2]
@@ -2420,18 +2432,27 @@ test("0.4.23 performance: a hollow area, camera turning every frame", function()
         ns.db.ground.opacity = 0.02
         M.positions.player = { -6, -2, 1 }
         pinFrames(10)
-        local c0, t0 = ns.Ground.Calls or ns.Ground.calls, os.clock()
-        pinFrames(300, function(i) TRUTH.yaw = 0.5 + i * 0.01 M.facing = TRUTH.yaw end)
-        local per = (ns.Ground.calls - c0) / 300
-        out(string.format("        %.3f ms per frame, %.0f pieces per frame (1 area, Medium outline)", (os.clock() - t0) * 1000 / 300, per))
-        truthy(per <= 100, "pieces per frame: " .. per)
-        -- Light, same geometry
-        ns.db.ground.opacity = 0.01
-        c0 = ns.Ground.calls
-        pinFrames(300, function(i) TRUTH.yaw = 3.5 + i * 0.01 M.facing = TRUTH.yaw end)
-        per = (ns.Ground.calls - c0) / 300
-        out(string.format("        %.0f pieces per frame (outline only)", per))
-        truthy(per <= 50, "outline-only pieces per frame: " .. per)
+        -- The old test counted endpoint writes of the 36-sided outline.
+        -- Both opacity settings now use the same subpixel error bound. Keep
+        -- an explicit CPU, visible line and endpoint budget at this size.
+        for k, level in ipairs({0.02,0.01}) do
+            ns.db.ground.opacity = level
+            local c0, t0, pieces = ns.Ground.calls, os.clock(), 0
+            pinFrames(300, function(i)
+                TRUTH.yaw = 0.5 + (k-1)*3 + i*0.01
+                M.facing = TRUTH.yaw
+                for _,ln in ipairs(ns.Ground._drawings.e2.lines) do
+                    if ln:IsShown() then pieces = pieces + 1 end
+                end
+            end)
+            local per = (ns.Ground.calls - c0)/300
+            local ms = (os.clock()-t0)*1000/300
+            out(string.format("        %.3f ms/frame, %.1f visible lines, %.1f geometry/text calls/frame (level %.2f)",
+                ms, pieces/300, per, level))
+            truthy(pieces/300 > 36 and pieces/300 <= 67, "average visible lines: "..pieces/300)
+            truthy(per <= 136, "geometry/text calls per frame: "..per)
+            truthy(ms < 0.9, "too slow: "..ms)
+        end
         local d = ns.Ground._drawings.e2
         eq(d.fillTexture, nil)
     end)
@@ -2680,6 +2701,7 @@ local function microRun(o)
     if not ok then error(err, 0) end
 end
 
+dofile("tests/curve_regressions.lua")(test, setup, eq, truthy, near, out)
 dofile("tests/nav_regressions.lua")(test, setup, M, function() return ns end, eq, truthy, near)
 dofile("tests/restore_regressions.lua")(test, setup, M, TRUTH, function() return ns end, cast, frames, eq, truthy, near)
 dofile("tests/cast_regressions.lua")(test, setup, M, function() return ns end, eq, truthy, near)
@@ -3846,7 +3868,7 @@ test("probe: /aoe probe records every frame, owns the marker, gives everything b
     eq(nUsed, #ns.Probe.points, "all 36 points used")
     truthy(checked > 300 and good == checked, string.format("%d/%d rows match the true camera", good, checked))
     -- for the offline analysis test (tools/probe_analyze.py)
-    local out = io.open("/tmp/aoek_probe_sim.lua", "w")
+    local out = io.open(os.getenv("AOEKING_PROBE_SIM") or "/tmp/aoek_probe_sim.lua", "w")
     if out then
         out:write("AoEKingDB = { probes = { { ui = { 1920, 1080 }, cvars = { cameraFov = \"90\" }, columns = \"" .. run.columns .. "\", rows = {\n")
         for _, row in ipairs(run.rows) do out:write(string.format("%q,\n", row)) end
@@ -3860,7 +3882,7 @@ test("probe: /aoe probe records every frame, owns the marker, gives everything b
 end)
 
 -- 10. Performance -----------------------------------------------------------
-test("performance: ground mode with 4 totems (36 segments each)", function()
+test("performance: ground mode with 4 totems (adaptive curves)", function()
     groundWith(12, 4)
     for e, id in pairs({ [1] = 8190, [3] = 5394, [4] = 999001 }) do
         ns.Tracker.Register(e, id, e * 3, -e * 2, 1)
@@ -3896,7 +3918,7 @@ test("performance: every frame with the camera tracker and 4 totems (100 fps bud
     end
     local ms = (os.clock() - t0) * 1000 / N
     local it = ((ns.Track.fitIterations or 0) - fits0) / N
-    out(string.format("        %.3f ms per frame turning (tracker + 4 areas + 224 lines), %.1f fit iterations/frame", ms, it))
+    out(string.format("        %.3f ms per frame turning (tracker + 4 adaptive areas), %.1f fit iterations/frame", ms, it))
     TRUTH.yaw, TRUTH.pitch = saved[1], saved[2]
     truthy(ms < 2.5, "too slow")
 end)

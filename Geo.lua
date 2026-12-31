@@ -59,47 +59,46 @@ function Geo.Layout(records, pn, pw, map, facing, rotate, size, range)
     return out, ppy
 end
 
--- Blizzard's ptBR localization swaps $s1 (stat bonus) and $a1 (radius) on Strength of Earth
--- and Grace of Air totems ("aumenta em 30 a Força ... em um raio de 7 m").
--- Knowing each spell's base stat bonus lets us always read the live radius from the spell text:
--- Blizzard range patches update automatically, and if Blizzard fixes the swap it adapts automatically.
-local PTBR_SWAPPED_STAT = {
+-- Some spell descriptions swap the stat bonus and radius placeholders.
+-- Match the base bonus by rank to handle either order, including boosted stats.
+local statPatterns = ns.StatRadiusPatterns or {}
+local SWAPPED_STAT = {
     [8075] = 7,  [8160] = 14, [8161] = 25, [10442] = 42, [25361] = 53,
     [8835] = 49, [10627] = 77, [25359] = 89,
 }
-local PTBR_SWAPPED_VALUES = {}
-for _, v in pairs(PTBR_SWAPPED_STAT) do PTBR_SWAPPED_VALUES[v] = true end
+local SWAPPED_VALUES = {}
+for _, v in pairs(SWAPPED_STAT) do SWAPPED_VALUES[v] = true end
 
 local function inStatRange(v, stat)
     return v and stat and v >= stat and v <= math.ceil(stat * 1.16)
 end
 
--- Radius read from the spell text ("within 20 yards", "20 m", "20 metros", "20 jardas").
+-- Radius read from the spell text.
 function Geo.RadiusFromText(text, spellID)
     if type(text) ~= "string" then return nil end
     -- Spell text stays in the client language. Normalize nonbreaking spaces before matching units.
     local t = text:lower():gsub("\194\160", " "):gsub("\226\128\175", " ") .. " "
-    -- ptBR swapped placeholders on Strength of Earth ("força") and Grace of Air ("agilidade").
-    local a, b = t:match("aumenta%a* em ([%d%.%,]+) a for\195\167a.-em um raio de ([%d%.%,]+) ?m[%s%.,;:!%)]")
-    if not a then
-        a, b = t:match("aumenta%a* em ([%d%.%,]+) a agilidade.-em um raio de ([%d%.%,]+) ?m[%s%.,;:!%)]")
+    local a, b
+    for _, pattern in ipairs(statPatterns) do
+        a, b = t:match(pattern)
+        if a then break end
     end
     if a and b then
         local na = tonumber((a:gsub(",", ".")))
         local nb = tonumber((b:gsub(",", ".")))
-        local stat = spellID and PTBR_SWAPPED_STAT[spellID]
+        local stat = spellID and SWAPPED_STAT[spellID]
         if stat then
             if nb == stat and na ~= stat and na and na > 0 and na <= 100 then return na end
             if na == stat and nb ~= stat and nb and nb > 0 and nb <= 100 then return nb end
             if inStatRange(nb, stat) and not inStatRange(na, stat) and na and na > 0 and na <= 100 then return na end
             if inStatRange(na, stat) and not inStatRange(nb, stat) and nb and nb > 0 and nb <= 100 then return nb end
-        elseif not spellID and PTBR_SWAPPED_VALUES[nb] and not PTBR_SWAPPED_VALUES[na] and na and na > 0 and na <= 100 then
+        elseif not spellID and SWAPPED_VALUES[nb] and not SWAPPED_VALUES[na] and na and na > 0 and na <= 100 then
             return na
         end
     end
     local v = t:match("within (%d+) yards?")
         or t:match("(%d+) yards?")
-        or t:match("(%d+) jardas?")
+        or (ns.LocalYardPattern and t:match(ns.LocalYardPattern))
         or t:match("(%d+) metros?")
         or t:match("(%d+) metern?")
         or t:match("(%d+) mètres?[%s%.,;:!%)]")

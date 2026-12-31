@@ -149,7 +149,7 @@ return function(test, setup, M, truth, cast, frames, eq, check, near)
             local shown = 0
             for k, line in ipairs(d.lines) do
                 if line:IsShown() then
-                    if waiting then eq(k % 2, 1) end
+                    if waiting then eq(math.ceil(line._k.hi) % 2, 1) end
                     shown = shown + 1
                     near(line._color[4], 0.60)
                 end

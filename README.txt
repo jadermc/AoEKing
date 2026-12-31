@@ -1,7 +1,7 @@
 AoE King for WoW Forever
 ========================
 
-Created by Muumuuhummuh Bonebreaker.
+Created by GiantCrab.
 
 Each class has its own page. Markers, timers and group warnings appear
 only on your screen. To use dynamite and other thrown items, turn them on
@@ -35,7 +35,8 @@ Edges and ground targeting
 --------------------------
 
 The four edge settings are Light, Medium, High and Very High. Centers stay
-clear. The addon sets the radius for each effect. A dashed trap outline
+clear. The outline uses finer segments near the camera.
+The addon sets the radius for each effect. A dashed trap outline
 shows the expected area of the effect, not the distance that triggers it.
 The outline becomes solid when the game reports the effect. If it only
 reports a placement cooldown, the waiting marker keeps its original timer.

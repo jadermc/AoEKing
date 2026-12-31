@@ -50,9 +50,15 @@ local PARK_TOL = 0.75    -- px: the parked point moved more than this = the came
 
 local function wrapPi(a) return (a + math.pi) % (2 * math.pi) - math.pi end
 
+local function isMounted()
+    if not IsMounted then return false end
+    local ok, v = pcall(IsMounted)
+    return ok and not ns.Tracker.IsSecret(v) and v == true
+end
+
 function K.AimHeight()
     local g = ns.db and ns.db.ground
-    local mounted = IsMounted and IsMounted()
+    local mounted = isMounted()
     local v = g and g[mounted and "aimHeightMounted" or "aimHeight"]
     if type(v) == "number" then return v end
     if mounted and g and type(g.aimHeight) == "number" then return g.aimHeight + 1 end -- until learned
@@ -115,9 +121,12 @@ function K.Fit(base, p, free, rows, now, iterations)
     local lambda = 1e-3
     local function cost(r, len) local s = 0 for i = 1, len do s = s + r[i] * r[i] end return s end
     local c0 = cost(r0, n)
+    -- A tiny marker motion is amplified at the rim of a large area.
+    -- Resolve a drifting micro marker down to its measured 0.01 px noise.
+    local drift = K.micro and st.precise and not st.turning
+    local threshold = (p.fine and 1e-6 or drift and 1e-4 or 4e-4)*n
     for _ = 1, iterations or 8 do
-        -- good enough (0.02 px rms; 0.1 px left 4 px at the edge of a 20-yd circle with the camera at 12 yd)
-        if c0 < (p.fine and 1e-6 or 4e-4) * n then break end
+        if c0 < threshold then break end
         K.fitIterations = (K.fitIterations or 0) + 1
         local J = JM
         for j, name in ipairs(free) do
@@ -920,7 +929,7 @@ end
 -- slowly, zoom not changing (a zoom in progress bent it to 2.8 yd in the player's recording), many spread readings
 -- and a clean fit. One odd estimate does not move it: three in a row on the same side do. Kept per
 -- character, apart for on foot and mounted (the camera aims higher on a mount).
-local function aimKey() return (IsMounted and IsMounted()) and "aimHeightMounted" or "aimHeight" end
+local function aimKey() return isMounted() and "aimHeightMounted" or "aimHeight" end
 K.AimKey = aimKey
 
 function K.Learn(base, now, ht)

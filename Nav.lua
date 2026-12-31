@@ -51,31 +51,46 @@ end
 -- took it for the player's own pin and even put it back when releasing. Map addons that copy the player's
 -- pins kept it too. The last pin we set is remembered in the saved variables (AoEKingDB.ownPin) and never
 -- taken for the player's.
-local function samePin(p, own)
-    if type(p) ~= "table" or type(own) ~= "table" then return false end
+local function samePin(p, own, strict)
+    if isSecret(p) or type(p) ~= "table" or type(own) ~= "table" then return false end
     local pos = p.position
-    if not pos or p.uiMapID ~= own.map or not finite(own.x) or not finite(own.y)
+    if isSecret(pos) or not pos or not finite(p.uiMapID) or p.uiMapID ~= own.map or not finite(own.x) or not finite(own.y)
         or not finite(pos.x) or not finite(pos.y) then return false end
     -- Older saved records only knew the requested coordinates. A new record
     -- can distinguish nearby player pins using the coordinates read back.
-    local tolerance = own.confirmed and 1e-6 or 1e-4
+    local tolerance = (strict or own.confirmed ~= nil) and 1e-6 or 1e-4
     return math.abs(pos.x - own.x) < tolerance and math.abs(pos.y - own.y) < tolerance
 end
+-- A rejected read is not an empty slot. While status is unknown, leave
+-- the map alone, including during deferred restoration of an earlier pin.
+local function readPin()
+    local has = C_Map.HasUserWaypoint()
+    if isSecret(has) or type(has) ~= "boolean" then return nil, true end
+    if not has then return nil end
+    local p = C_Map.GetUserWaypoint()
+    if isSecret(p) or type(p) ~= "table" or not finite(p.uiMapID) or isSecret(p.position)
+        or not p.position or not finite(p.position.x) or not finite(p.position.y) then return nil, true end
+    return p
+end
 local function currentPin()
-    if C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() and C_Map.GetUserWaypoint then return C_Map.GetUserWaypoint() end
-    return nil
+    local ok, pin, unknown = pcall(readPin)
+    if not ok or unknown then return nil, true end
+    return pin
 end
 function N.IsOwnPin(p) return samePin(p, AoEKingDB and AoEKingDB.ownPin) end
 
 -- What the player had before we took the marker over.
 local function saveUserState()
-    if state.saved then return end
+    if state.saved then return true end
     local s = { showNav = GetCVar and GetCVar("showInGameNavigation") or nil }
+    if isSecret(s.showNav) then return false end
     if s.showNav == "0" and AoEKingDB.pendingShowNav then s.showNav = AoEKingDB.pendingShowNav end
-    local p = currentPin()
+    local p, unknown = currentPin()
+    if unknown then return false end
     if p and not N.IsOwnPin(p) then s.pin = p end
     if C_SuperTrack.GetSuperTrackedQuestID then s.quest = C_SuperTrack.GetSuperTrackedQuestID() end
     if s.pin and C_SuperTrack.IsSuperTrackingUserWaypoint then s.trackingPin = C_SuperTrack.IsSuperTrackingUserWaypoint() end
+    if isSecret(s.quest) or isSecret(s.trackingPin) then return false end
     -- Only plain numbers and flags can be carried through a reload. Keep the original
     -- UiMapPoint in memory for a normal release. Never serialize a game object.
     s.record = { showNav = s.showNav, quest = s.quest, trackingPin = s.trackingPin }
@@ -83,14 +98,18 @@ local function saveUserState()
         s.record.previous = { map = s.pin.uiMapID, x = s.pin.position.x, y = s.pin.position.y }
     end
     state.saved = s
+    return true
 end
 
 -- A quest chosen while our waypoint is out is the one to give back.
 local function keepQuest(s)
     local q = C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
-    if not q or q == 0 then return end
-    s.quest = q
-    if s.record then s.record.quest = q end
+    if isSecret(q) then return false end
+    if q and q ~= 0 then
+        s.quest = q
+        if s.record then s.record.quest = q end
+    end
+    return true
 end
 
 -- Our pin is no longer the one on the map. Another pin in its place is the player's choice and stays. When it
@@ -105,12 +124,20 @@ function N.NewTotem()
     ns.Track.Reset() ns.Camera.Reset() -- they gave up on the pin that is gone: start again
 end
 
+function N.QuestBusy()
+    if C_SuperTrack.GetSuperTrackedQuestID then
+        local ok, q = pcall(C_SuperTrack.GetSuperTrackedQuestID)
+        if not ok or isSecret(q) or (q ~= nil and q ~= 0) then return true end
+    end
+    return false
+end
+
 -- The player is using the marker for something else (and the setting says to respect that).
 local function userBusy()
     if state.ours then return false end
-    if C_Map.HasUserWaypoint and C_Map.HasUserWaypoint() then return true end
-    local q = C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
-    return q ~= nil and q ~= 0
+    local pin, unknown = currentPin()
+    if unknown or pin then return true end
+    return N.QuestBusy()
 end
 
 -- Puts our waypoint `distance` yards from the player in direction `dir` (radians, 0 = north).
@@ -124,7 +151,7 @@ function N.Place(pn, pw, dir, map)
 end
 
 -- Puts our waypoint at (pn + dn, pw + dw): north/west yards from the player's position (pn, pw).
-function N.PlaceAt(pn, pw, dn, dw, map)
+local function placeAt(pn, pw, dn, dw, map)
     if blocked() then return false, blocked() end
     if state.pending then return false, "releasing" end
     if not state.ours and ns.db and ns.db.ground and ns.db.ground.navAnchor == "free" and userBusy() then
@@ -132,14 +159,18 @@ function N.PlaceAt(pn, pw, dn, dw, map)
         return false, "userWaypoint"
     end
     -- A new pin chosen during this set of totems takes precedence over the tracker.
-    local pin = currentPin()
-    if state.ours and not N.IsOwnPin(pin) then lostPin(pin) end
+    local pin, unknown = currentPin()
+    if unknown then return false, "refused" end
+    if (state.ours or state.unconfirmed) and not N.IsOwnPin(pin) then
+        state.unconfirmed = nil
+        lostPin(pin)
+    end
     if state.removed and pin then state.removed, state.yielded = nil, true end
     if state.yielded or state.removed == true then return false, "userWaypoint" end
     local uiMap = C_Map.GetBestMapForUnit("player")
-    if not uiMap then return false, "noMap" end
+    if not finite(uiMap) then return false, "noMap" end
     local pos = C_Map.GetPlayerMapPosition(uiMap, "player")
-    if not pos or not finite(pos.x) or not finite(pos.y) then return false, "noMapPos" end
+    if isSecret(pos) or not pos or not finite(pos.x) or not finite(pos.y) then return false, "noMapPos" end
     local mw, mh = C_Map.GetMapWorldSize(uiMap)
     if not finite(mw) or mw <= 0 or not finite(mh) or mh <= 0 then return false, "noMapSize" end
     -- the player's map position is now; (pn, pw) may be a few frames old: correct by the difference
@@ -148,34 +179,38 @@ function N.PlaceAt(pn, pw, dn, dw, map)
     -- map x grows to the east (= minus west), map y grows to the south (= minus north)
     local mx, my = pos.x - dw / mw, pos.y - dn / mh
     if mx < 0.001 or mx > 0.999 or my < 0.001 or my > 0.999 then return false, "edgeOfMap" end
-    saveUserState()
+    if not saveUserState() then return false, "refused" end
     local ok, placed = pcall(function()
         -- Forever returns false when a placement fails. Some clients and
         -- wrappers have no return value. Never advance the camera on false.
-        if C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(uiMap, mx, my)) == false then return false end
+        local set = C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(uiMap, mx, my))
+        if not isSecret(set) and set == false then return false end
         local record = state.saved.record
-        record.map, record.x, record.y, record.confirmed = uiMap, mx, my, true
+        -- Only legacy records without this flag use the old wide tolerance.
+        -- An unreadable write must never match a nearby replacement pin.
+        record.map, record.x, record.y, record.confirmed = uiMap, mx, my, false
         AoEKingDB.ownPin, AoEKingDB.pendingShowNav = record, nil
-        -- The game stores normalized coordinates at finite precision. Even
-        -- a fraction of a milliyard affects the fit of a very small pattern.
+        state.unconfirmed = true
         local actual = currentPin()
-        if samePin(actual, record) then
-            local a = actual.position
-            dn, dw = dn + (my - a.y) * mh, dw + (mx - a.x) * mw
-            record.x, record.y = a.x, a.y
-        else
-            record.confirmed = nil
-        end
-        if not (C_SuperTrack.IsSuperTrackingUserWaypoint and C_SuperTrack.IsSuperTrackingUserWaypoint()) then
-            keepQuest(state.saved)
-            C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+        if not samePin(actual, record) then return false end
+        local a = actual.position
+        dn, dw = dn + (my - a.y) * mh, dw + (mx - a.x) * mw
+        record.x, record.y, record.confirmed = a.x, a.y, true
+        local tracking = C_SuperTrack.IsSuperTrackingUserWaypoint and C_SuperTrack.IsSuperTrackingUserWaypoint()
+        if isSecret(set) or isSecret(tracking) then return false end
+        if not tracking then
+            if not keepQuest(state.saved) then return false end
+            local followed = C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+            if isSecret(followed) or followed == false then return false end
         end
         return true
     end)
     if not ok or not placed then
+        if state.unconfirmed then state.ours = false end
         if not state.ours and not AoEKingDB.ownPin then state.saved = nil end
         return false, "refused"
     end
+    state.unconfirmed = nil
     -- the game's own marker text ("30 yds") is not wanted: the frame keeps its position anyway. Some CVars
     -- cannot change in combat: then it waits (the marker still works)
     if SetCVar and GetCVar and GetCVar("showInGameNavigation") and GetCVar("showInGameNavigation") ~= "0" then
@@ -188,11 +223,30 @@ function N.PlaceAt(pn, pw, dn, dw, map)
     return true
 end
 
+function N.PlaceAt(...)
+    local ok, placed, why = pcall(placeAt, ...)
+    if not ok then return false, "refused" end
+    return placed, why
+end
+
 local function trackingAnything()
-    if C_SuperTrack.IsSuperTrackingAnything then return C_SuperTrack.IsSuperTrackingAnything() end
-    if C_SuperTrack.IsSuperTrackingUserWaypoint and C_SuperTrack.IsSuperTrackingUserWaypoint() then return true end
-    local q = C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
-    return q ~= nil and q ~= 0
+    if C_SuperTrack.IsSuperTrackingAnything then
+        local v = C_SuperTrack.IsSuperTrackingAnything()
+        return isSecret(v) or v ~= false
+    end
+    if C_SuperTrack.IsSuperTrackingUserWaypoint then
+        local v = C_SuperTrack.IsSuperTrackingUserWaypoint()
+        if isSecret(v) or v ~= false then return true end
+    end
+    return N.QuestBusy()
+end
+
+-- The map write and the first readable confirmation may straddle a loading
+-- screen or reload. Only the original pin may inherit its old tracking state.
+local function returned(pin, own)
+    if not own.restoring then return false end
+    if not own.previous then return pin == nil end
+    return samePin(pin, own.previous, true)
 end
 
 -- Keep the recovery record until every step succeeds. The one-second sweep runs even
@@ -200,34 +254,35 @@ end
 local function restore()
     local s = state.saved
     local own = AoEKingDB and AoEKingDB.ownPin
-    if own and not s.mapDone then
-        if not (C_Map and C_Map.HasUserWaypoint and C_Map.GetUserWaypoint) then return end
-        local pin = currentPin()
-        if not state.yielded and (not pin or N.IsOwnPin(pin)) then
-            keepQuest(s)
+    if own then
+        local pin, unknown = currentPin()
+        if unknown or not keepQuest(s) then return end
+        if not state.yielded and not returned(pin, own) and (not pin or N.IsOwnPin(pin)) then
             if not s.pin and own.previous then
                 local p = own.previous
                 s.pin = UiMapPoint.CreateFromCoordinates(p.map, p.x, p.y)
+                if not s.pin then return end
             end
-            if s.pin then C_Map.SetUserWaypoint(s.pin) else C_Map.ClearUserWaypoint() end
-            if N.IsOwnPin(currentPin()) and not N.IsOwnPin(s.pin) then
-                error("The game has not released the AoE King waypoint yet.")
-            end
-            s.restoreTracking = true
-        elseif s.quest and s.quest ~= 0 and not trackingAnything() then
-            -- the player's new pin stays, and is not followed: the quest is followed again
-            s.pin, s.restoreTracking = nil, true
+            own.restoring = true
+            if s.pin then C_Map.SetUserWaypoint(s.pin)
+            elseif pin then C_Map.ClearUserWaypoint() end
+            pin, unknown = currentPin()
+            if unknown then return end
+            -- A declined write can also leave an empty slot. Keep the
+            -- original coordinates and retry without replacing another pin.
+            if not returned(pin, own) and (not pin or N.IsOwnPin(pin)) then return end
         end
-        s.mapDone = true
         state.ours = false
-    end
-    if s.restoreTracking then
+        local matches = not state.yielded and returned(pin, own)
+        local result
         if s.quest and s.quest ~= 0 and C_SuperTrack.SetSuperTrackedQuestID then
-            C_SuperTrack.SetSuperTrackedQuestID(s.quest)
-        elseif s.pin and s.trackingPin ~= nil then
-            C_SuperTrack.SetSuperTrackedUserWaypoint(s.trackingPin and true or false)
+            if matches or not trackingAnything() then
+                result = C_SuperTrack.SetSuperTrackedQuestID(s.quest)
+            end
+        elseif matches and own.previous and s.trackingPin ~= nil then
+            result = C_SuperTrack.SetSuperTrackedUserWaypoint(s.trackingPin and true or false)
         end
-        s.restoreTracking = nil
+        if isSecret(result) or result == false then return end
     end
     if s.showNav and s.showNav ~= "0" and SetCVar and GetCVar and GetCVar("showInGameNavigation") == "0" then
         AoEKingDB.pendingShowNav = s.showNav
@@ -235,7 +290,7 @@ local function restore()
     state.reason = state.pending
     state.ours, state.saved, state.n, state.w = false, nil, nil, nil
     state.changed, state.lastX, state.lastY = nil, nil, nil
-    state.pending, state.yielded, state.removed = nil, nil, nil
+    state.pending, state.yielded, state.removed, state.unconfirmed = nil, nil, nil, nil
     if AoEKingDB then AoEKingDB.ownPin = nil end
     if ns.Recorder then ns.Recorder.Event("navRelease", state.reason) end
 end
@@ -263,25 +318,37 @@ end
 function N.CleanupOld()
     local own = AoEKingDB and AoEKingDB.ownPin
     if state.saved or type(own) ~= "table" then return end
-    state.saved = { showNav = own.showNav, quest = own.quest, trackingPin = own.trackingPin }
+    state.saved = { showNav = own.showNav, quest = own.quest, trackingPin = own.trackingPin, record = own }
     N.Release("login")
 end
 
 -- Screen position (UIParent units) of our waypoint, or nil and why not.
-function N.Measure(uiScale)
+local function measure(uiScale)
     if not state.ours then return nil, "notPlaced" end
-    local pin = currentPin()
+    local pin, unknown = currentPin()
+    if unknown then return nil, "refused" end
     if not N.IsOwnPin(pin) then
         lostPin(pin)
         return nil, "userWaypoint"
     end
-    if C_SuperTrack.IsSuperTrackingUserWaypoint and not C_SuperTrack.IsSuperTrackingUserWaypoint() then
-        return nil, "untracked"
+    if C_SuperTrack.IsSuperTrackingUserWaypoint then
+        local tracking = C_SuperTrack.IsSuperTrackingUserWaypoint()
+        if isSecret(tracking) then return nil, "refused" end
+        if not tracking then return nil, "untracked" end
     end
     local f = C_Navigation.GetFrame()
+    if isSecret(f) then return nil, "refused" end
     if not f then return nil, "noFrame" end
-    if C_Navigation.HasValidScreenPosition and not C_Navigation.HasValidScreenPosition() then return nil, "invalid" end
-    if C_Navigation.WasClampedToScreen and C_Navigation.WasClampedToScreen() then return nil, "clamped" end
+    if C_Navigation.HasValidScreenPosition then
+        local valid = C_Navigation.HasValidScreenPosition()
+        if isSecret(valid) then return nil, "refused" end
+        if not valid then return nil, "invalid" end
+    end
+    if C_Navigation.WasClampedToScreen then
+        local clamped = C_Navigation.WasClampedToScreen()
+        if isSecret(clamped) then return nil, "refused" end
+        if clamped then return nil, "clamped" end
+    end
     local ok, x, y = pcall(f.GetCenter, f)
     if not ok then return nil, "refused" end
     if not finite(x) or not finite(y) then return nil, "invalid" end
@@ -294,6 +361,12 @@ function N.Measure(uiScale)
     local stale = state.changed and x == state.lastX and y == state.lastY
     state.changed, state.lastX, state.lastY = nil, x, y
     if stale then return nil, "stale" end
+    return x, y
+end
+
+function N.Measure(uiScale)
+    local ok, x, y = pcall(measure, uiScale)
+    if not ok then return nil, "refused" end
     return x, y
 end
 

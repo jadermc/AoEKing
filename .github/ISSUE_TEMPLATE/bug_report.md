@@ -1,25 +1,25 @@
 ---
-name: Bug report / Relato de erro
-about: Report a bug or visual issue in AoE King / Relate um erro no AoE King
+name: Bug report
+about: Report a bug or visual issue in AoE King
 title: "[Bug] "
 labels: bug
 ---
 
-### Addon & Game Info / Informações do Addon e do Jogo
+### Addon & Game Info
 - **AoE King version** (`/aoe diag`):
 - **WoW Forever build**:
-- **Class / Classe**:
-- **Game language & Addon language / Idioma**:
-- **Location / Local** (Open world, Dungeon, Raid, Battleground):
+- **Class**:
+- **Game language and addon language**:
+- **Location** (open world, dungeon, raid or battleground):
 
-### What happened? / O que aconteceu?
+### What happened?
 Describe clearly what went wrong and what you expected to see.
 
-### Steps to reproduce / Passos para reproduzir
+### Steps to reproduce
 1.
 2.
 3.
 
-### Privacy reminder / Aviso de privacidade
+### Privacy reminder
 - Please crop other players' names from screenshots.
 - Do **not** attach raw `SavedVariables` files publicly.

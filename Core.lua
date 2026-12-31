@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local L = ns.L
 
 ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
-    or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "1.1.0.0"
+    or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "1.1.1.0"
 
 function ns.Notify(msg)
     print("|cff66ccffAoE King|r: " .. msg)
@@ -419,10 +419,14 @@ function ns.DiagnosticReport()
         activeCount, tostring(ns.MinimapButton and ns.MinimapButton.mode or "-"))
 
     if GetCVar and G.CVARS then
+        local function cvar(k)
+            local ok, v = pcall(GetCVar, k)
+            return ok and not ns.Tracker.IsSecret(v) and tostring(v) or "?"
+        end
         local cv = {}
-        for k in pairs(G.CVARS) do cv[#cv + 1] = k .. "=" .. tostring(GetCVar(k)) end
-        cv[#cv + 1] = "cameraFov=" .. tostring(GetCVar("cameraFov"))
-        cv[#cv + 1] = "showInGameNavigation=" .. tostring(GetCVar("showInGameNavigation"))
+        for k in pairs(G.CVARS) do cv[#cv + 1] = k .. "=" .. cvar(k) end
+        cv[#cv + 1] = "cameraFov=" .. cvar("cameraFov")
+        cv[#cv + 1] = "showInGameNavigation=" .. cvar("showInGameNavigation")
         table.sort(cv)
         lines[#lines + 1] = "cvars: " .. table.concat(cv, ", ")
     end

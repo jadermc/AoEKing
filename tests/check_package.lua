@@ -1,13 +1,19 @@
 -- Run from the packaged addon directory, against the files in its actual manifest.
 local testRoot, flavor = ...
 local M = dofile(testRoot .. "/wow_mock.lua")
-local files, version, iface, savedVars = {}
+local files, version, iface, savedVars, authors = {}, nil, nil, nil, 0
 for line in io.lines("AoEKing.toc") do
+    line = line:gsub("\r$", "")
+    if line:match("^## Author:") then
+        authors = authors + 1
+        assert(line == "## Author: GiantCrab", "unexpected author")
+    end
     version = version or line:match("^## Version:%s*(%S+)")
     iface = iface or line:match("^## Interface:%s*(%S+)")
     savedVars = savedVars or line:match("^## SavedVariables:%s*(%S+)")
     if not line:match("^##") and line:match("%S") then files[#files + 1] = line:match("^%s*(.-)%s*$") end
 end
+assert(authors == 1, "expected exactly one author")
 assert(version, "missing ## Version in AoEKing.toc")
 assert(iface == "16001", "unexpected ## Interface in AoEKing.toc: " .. tostring(iface))
 assert(savedVars and savedVars:find("AoEKingDB", 1, true), "missing ## SavedVariables: AoEKingDB in AoEKing.toc")
@@ -189,6 +195,34 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
     for _, key in ipairs({ "config", "ground", "clear", "radar", "export", "diag", "reset" }) do
         assert(ns.Commands[key] and help:find("/aoe " .. key, 1, true), key)
     end
+    -- Keep the complete command vocabulary independent of the selected language.
+    local allowed = {}
+    local names = "config diag ground radar lock unlock clear export import reset"
+    if dev then names = names .. " test status plates record radius save perf pin hud probe" end
+    for key in names:gmatch("%w+") do
+        allowed[key] = true
+        assert(ns.Commands[key], "missing command: " .. key)
+    end
+    for key in pairs(ns.Commands) do assert(allowed[key], "unexpected command: " .. key) end
+    local function checkCommands(text)
+        for key in text:gmatch("/aoe%s+([%w_]+)") do
+            assert(allowed[key], locale .. ": unknown command in " .. text)
+        end
+    end
+    -- The heading joins the two slash prefixes with a translated conjunction.
+    for i = 2, #ns.L.HELP do checkCommands(ns.L.HELP[i]) end
+    -- Catalogs also contain developer messages in the player archive.
+    local function references(text)
+        local commands = {}
+        for cmd in text:gmatch("/aoe%s+([%w_]+)") do commands[#commands+1] = cmd end
+        table.sort(commands)
+        return table.concat(commands, " ")
+    end
+    for key, text in pairs(ns.LOCALES[locale]) do
+        if type(text) == "string" then
+            assert(references(text) == references(ns.LOCALES.enUS[key]), locale .. "." .. key)
+        end
+    end
     local C = ns.Config
     if dev then
         assert(C._devBox and not C._devBox:IsShown(), "internal tools initially hidden")
@@ -288,3 +322,22 @@ assert(AoEKingDB.language == "enUS" and not second.Config._languageMenu:IsShown(
 M.FireEvent("PLAYER_LOGOUT")
 assert(savedViews() == 0 and #first.log == 0 and #second.log == 0)
 io.write(flavor, " ", version, " account language passed\n")
+
+-- Verify the stable instance boundary in the files the player will load.
+for _, kind in ipairs({"party", "raid"}) do
+    AoEKingDB = { language = "enUS" }
+    M.instance, M.instanceType, M.zoom = true, kind, 19
+    local ns, savedViews = login("enUS", "Inside")
+    local G = ns.Ground
+    M.totems[2] = { name=M.spells[8160].name, start=M.time, duration=120, icon=1, id=8160 }
+    M.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "ours", 8160)
+    M.Advance(0.02)
+    M.Update(AoEKingGround, 0.02)
+    assert(ns.Tracker.PlayerPosition() == nil and not ns.Nav.state.ours and not M.userPin)
+    local edge = G._drawings.e2
+    assert(not edge or edge.hidden or not edge.icon:IsShown())
+    assert(not ns.Instance and not ns.Commands.align and not ns.Commands.anchor)
+    M.FireEvent("PLAYER_LOGOUT")
+    assert(savedViews() == 0 and #ns.log == 0, ns.log[1])
+    io.write(flavor, " ", version, " ", kind, " stable boundary passed\n")
+end

@@ -51,20 +51,8 @@ local function adoptLegacyProfile(profiles, key, prefix)
     profiles[key] = copy(profiles[prefix])
 end
 
--- v0.3 saved its settings with Portuguese keys; rename them once.
-local OLD_KEYS = {
-    ["perfis"] = "profiles", ["ativo"] = "enabled", ["soComTotem"] = "onlyWithTotem", ["travado"] = "locked", ["girar"] = "rotate",
-    ["grupo"] = "group", ["legenda"] = "legend", ["tamanho"] = "size", ["alcance"] = "range", ["fundo"] = "background",
-    ["preenchimento"] = "fill", ["escalaLegenda"] = "legendScale", ["ponto"] = "point", ["relPonto"] = "relPoint",
-    ["cores"] = "colors", ["raios"] = "radii", ["chao"] = "ground", ["autoPlacas"] = "autoPlates",
-    ["autoCalibrar"] = "autoCalibrate", ["suavizar"] = "smooth", ["semPlaca"] = "keepWithoutPlate", ["estimar"] = "estimate",
-    ["inclinacao"] = "tilt", ["alturaPlaca"] = "plateHeight", ["alturaCamera"] = "cameraHeight", ["opacidade"] = "opacity",
-    ["anel"] = "outline", ["iconeCentro"] = "centerIcon", ["tempo"] = "timer", ["contador"] = "counter", ["outros"] = "others",
-    ["corOutros"] = "othersColor", ["inimigos"] = "enemies", ["corInimigos"] = "enemiesColor", ["circuloProprio"] = "selfCircle",
-    ["raioProprio"] = "selfRadius", ["corProprio"] = "selfColor", ["duracaoMarca"] = "markDuration", ["raioMarca"] = "markRadius",
-    ["corMarca"] = "markColor", ["cvarsOriginais"] = "savedCVars", ["minimapa"] = "minimap",
-}
-local DROPPED = { ["ajuste"] = true, ["estilo"] = true, ["marcador"] = true, ["spriteCentral"] = true, ["radiusScale"] = true }
+-- The v0.3 storage format is independent of the current interface language.
+local OLD_KEYS, DROPPED = ns.LegacyKeys or {}, ns.LegacyDropped or {}
 
 local function renameKeys(t, insideRadii)
     if type(t) ~= "table" then return t end
@@ -93,7 +81,7 @@ end
 
 function P.Init()
     if type(AoEKingDB) ~= "table" then AoEKingDB = {} end
-    if AoEKingDB["perfis"] then AoEKingDB = renameKeys(AoEKingDB) end
+    if ns.LegacyProfilesKey and AoEKingDB[ns.LegacyProfilesKey] then AoEKingDB = renameKeys(AoEKingDB) end
     local db = AoEKingDB
     local from = db.version or 0
     db.version = math.max(13, from)
