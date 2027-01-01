@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local L = ns.L
 
 ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
-    or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "1.1.1.0"
+    or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "1.1.2.0"
 
 function ns.Notify(msg)
     print("|cff66ccffAoE King|r: " .. msg)
@@ -116,6 +116,8 @@ end
 local function updateBindings()
     BINDING_NAME_AOEKING_GROUND = L.BIND_GROUND
     BINDING_NAME_AOEKING_RADAR = L.BIND_RADAR
+    BINDING_NAME_AOEKING_ALIGN = L.BIND_ALIGN
+    BINDING_NAME_AOEKING_ANCHOR = L.BIND_ANCHOR
     BINDING_NAME_AOEKING_CONFIG = L.BIND_CONFIG
 end
 
@@ -149,12 +151,17 @@ local function safeRegister(event, unit)
             .. " [v" .. tostring(ns.version or "?") .. " event:" .. tostring(event) .. "] " .. short
         while #ns.log > 20 do table.remove(ns.log, 1) end
     end
-    return ok
+    if not ok or ns.Tracker.IsSecret(err) then return false end
+    if err == nil and f.IsEventRegistered then
+        local checked, registered = pcall(f.IsEventRegistered, f, event)
+        return checked and not ns.Tracker.IsSecret(registered) and registered == true
+    end
+    return err == true
 end
 ns.SafeRegisterEvent = safeRegister
 
 -- The game skips a missing file without a word. Copying a new version over an old folder can leave files behind.
-local MODULES = { "Geo", "Tracker", "Keys", "Aim", "Profile", "Nav", "Track", "Camera", "RadiusCheck", "Radar", "Ground",
+local MODULES = { "Geo", "Tracker", "Instance", "InstanceView", "InstanceGuide", "Keys", "Aim", "Profile", "Nav", "Track", "Camera", "RadiusCheck", "Radar", "Ground",
     "MinimapButton", "Advisor", "Notice", "Reach", "Ready", "Cinema", "Config" }
 local function checkFiles()
     local missing = {}
@@ -181,6 +188,7 @@ function events.PLAYER_LOGIN()
     ns.language = ns.LOCALES[code] and code or "enUS"
     -- one step that fails (a game patch, another addon) must not leave the player without the others
     ns.Safe("bindings", updateBindings)
+    ns.Safe("movement", ns.Instance.HookMovement)
     ns.Safe("spells", ns.Tracker.BuildSpellMap)
     ns.Safe("radar", ns.Radar.Create)
     ns.Safe("ground", ns.Ground.Create)
@@ -202,8 +210,23 @@ function events.PLAYER_LOGIN()
     safeRegister("SPELL_UPDATE_COOLDOWN")
     safeRegister("PLAYER_TOTEM_UPDATE")
     safeRegister("SPELLS_CHANGED")
+    safeRegister("PLAYER_REGEN_DISABLED")
     safeRegister("PLAYER_REGEN_ENABLED")
+    safeRegister("PLAYER_LEAVING_WORLD")
     safeRegister("PLAYER_ENTERING_WORLD")
+    ns.Instance.hasMoveEvents, ns.Instance.hasTurnEvents = true, true
+    for _, event in ipairs({"PLAYER_STARTED_MOVING", "PLAYER_STOPPED_MOVING", "PLAYER_STARTED_LOOKING",
+            "PLAYER_STOPPED_LOOKING", "PLAYER_STARTED_TURNING", "PLAYER_STOPPED_TURNING",
+            "PLAYER_CONTROL_GAINED", "PLAYER_CONTROL_LOST"}) do
+        local name = event
+        events[name] = function() ns.Instance.Event(name) end
+        local registered = safeRegister(name)
+        if not registered and (name == "PLAYER_STARTED_MOVING" or name == "PLAYER_STOPPED_MOVING") then
+            ns.Instance.hasMoveEvents = false
+        elseif not registered then
+            ns.Instance.hasTurnEvents = false
+        end
+    end
     safeRegister("ZONE_CHANGED_NEW_AREA")
     safeRegister("NAME_PLATE_UNIT_ADDED")
     safeRegister("NAME_PLATE_UNIT_REMOVED")
@@ -235,6 +258,7 @@ end
 
 function events.UNIT_SPELLCAST_SUCCEEDED(unit, cast, spell)
     if ns.Tracker.IsSecret(unit) or unit ~= "player" or ns.Tracker.IsSecret(spell) or type(spell) ~= "number" then return end
+    ns.Instance.Spell(spell)
     ns.Tracker.OnCast(unit, cast, spell)
     ns.Keys.Answered()
     ns.Reach.OnCast(spell, "done", cast)
@@ -297,6 +321,11 @@ function events.SPELLS_CHANGED()
     ns.Tracker.ForgetTextRadii() -- a new rank or talent can change the text
 end
 
+function events.PLAYER_REGEN_DISABLED()
+    ns.InstanceView.Reset()
+    ns.InstanceGuide.Cancel()
+end
+
 function events.PLAYER_REGEN_ENABLED()
     ns.Safe("cinema", ns.Cinema.Recover)
     if ns.Config._noticePending then ns.Safe("notice", ns.Config.FirstRun) end
@@ -312,13 +341,22 @@ function events.PLAYER_REGEN_ENABLED()
     ns.Radar.UpdateVisibility()
 end
 
+function events.PLAYER_LEAVING_WORLD()
+    ns.InstanceView.Reset()
+    ns.InstanceGuide.Cancel()
+    if ns.Nav then ns.Nav.LeaveWorld() end
+end
+
 function events.PLAYER_ENTERING_WORLD()
+    ns.InstanceGuide.Reset()
+    ns.Nav.EnterWorld()
     ns.Aim.Reset()
     ns.Keys.Reset()
     ns.Reach.Reset()
     if not ns.Cinema.ZoneAllowed() then ns.Safe("cinema", ns.Cinema.Stop) end
     ns.Safe("notice", ns.Config.FirstRun)
     if ns.Nav then ns.Nav.Retry() end
+    ns.Instance.Zone()
     ns.Tracker.OnMapChanged()
     ns.Radar.UpdateVisibility()
     if ns.Dev and ns.RecorderModule then ns.Safe("recorder", ns.RecorderModule.AutoStart) end
@@ -374,9 +412,9 @@ function ns.DiagnosticReport()
     local lines = {}
     local v, build, _, toc = "?", "?", nil, "?"
     if GetBuildInfo then v, build, _, toc = GetBuildInfo() end
-    local classToken = UnitClass and select(2, UnitClass("player")) or "?"
-    local inInst, instType = false, "none"
-    if IsInInstance then inInst, instType = IsInInstance() end
+    local classToken = ns.Tracker.Class() or "?"
+    local instType = ns.Instance.Kind()
+    local inInst = instType ~= nil
     local uiW = UIParent and UIParent.GetWidth and math.floor((UIParent:GetWidth() or 0) + 0.5) or 0
     local uiH = UIParent and UIParent.GetHeight and math.floor((UIParent:GetHeight() or 0) + 0.5) or 0
     local uiScale = UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
@@ -390,6 +428,8 @@ function ns.DiagnosticReport()
         inInst and "yes" or "no", tostring(instType or "none"))
     lines[#lines + 1] = string.format("ui=%dx%d scale=%.3f | windowScale=%.2f | combat=%s",
         uiW, uiH, uiScale, winScale, (InCombatLockdown and InCombatLockdown()) and "yes" or "no")
+    -- Put the live instance readings on the first screen of the copy dialog.
+    ns.Instance.Report(lines)
 
     local db = ns.db or {}
     local g = db.ground or {}
@@ -417,6 +457,9 @@ function ns.DiagnosticReport()
         tostring(G._mode or "-"), tostring(G._solver or "-"), tostring(G._paused or false),
         tostring(ns.Nav and ns.Nav.Reason and ns.Nav.Reason() or "-"),
         activeCount, tostring(ns.MinimapButton and ns.MinimapButton.mode or "-"))
+    if ns.Camera and ns.Camera.WordReport then
+        lines[#lines + 1] = "picture: " .. sanitizeDiag(ns.Camera.WordReport()) .. (G._lateOff and " off=error" or "")
+    end
 
     if GetCVar and G.CVARS then
         local function cvar(k)
@@ -460,6 +503,8 @@ local COMMANDS = {
         if tab and tab ~= "" then ns.Config.Open(tab:lower()) else ns.Config.Toggle() end
     end,
     diag = function() ns.Config.OpenDiagnostic() end,
+    align = function(arg) ns.InstanceGuide.Align(arg == "2") end,
+    anchor = ns.InstanceGuide.Anchor,
     ground = function() ns.ToggleGround() end,
     radar = function() ns.ToggleRadar() end,
     lock = function()
@@ -473,6 +518,7 @@ local COMMANDS = {
         ns.Notify(L.UNLOCKED)
     end,
     clear = function()
+        ns.InstanceGuide.Cancel()
         ns.Tracker.Clear()
         ns.Radar.UpdateVisibility()
         ns.Notify(L.CLEARED)
@@ -484,7 +530,10 @@ local COMMANDS = {
     end,
 }
 
-for key, fn in pairs(ns.Dev and ns.Dev.commands or {}) do COMMANDS[key] = fn end
+-- what only a test build or the developer's own copy has (tools/package.py)
+for _, extra in ipairs({ ns.TestBuild or {}, ns.Dev or {} }) do
+    for key, fn in pairs(extra.commands or {}) do COMMANDS[key] = fn end
+end
 ns.InitHelp(COMMANDS)
 
 local function command(msg)

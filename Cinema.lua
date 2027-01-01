@@ -73,9 +73,8 @@ local function write(key, value)
     return read(key)
 end
 function F.ZoneAllowed()
-    if not IsInInstance then return true end
-    local inside, kind = IsInInstance()
-    return not inside or kind == "party"
+    local kind = ns.Instance.Kind()
+    return not kind or kind == "party"
 end
 
 local function inCombat()

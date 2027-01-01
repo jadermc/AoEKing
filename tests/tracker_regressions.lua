@@ -2,13 +2,15 @@
 -- reads what the LAST picture showed, and what it draws is seen on the NEXT one. On every frame the drawn
 -- outline is compared with where the same points of the ground really are in that picture.
 -- MEASURE=1 prints the numbers without checking them; OLD=1 does it with the old tracker (Track.lua);
--- TRACE=1 prints every frame, SEED=<n> takes other random numbers.
+-- TRACE=1 prints every frame, SEED=<n> takes other random numbers, TOLD=<how> lets the marker speak up before the
+-- picture (see start).
 return function(test, setup, M, current, cast, visibleCount, eq, near, truthy, out)
     local pi, rad, floor, abs, sqrt = math.pi, math.rad, math.floor, math.abs, math.sqrt
     local sin, cos, min, max = math.sin, math.cos, math.min, math.max
     local W, H = 1920, 1080
     local MEASURE, TRACE = os.getenv("MEASURE"), os.getenv("TRACE")
     local SEED = tonumber(os.getenv("SEED") or "") or 413
+    local TOLD = os.getenv("TOLD")
 
     -- the same "random" numbers on every computer
     local seed = 1
@@ -32,10 +34,13 @@ return function(test, setup, M, current, cast, visibleCount, eq, near, truthy, o
     -- distance / wanted distance, rounded = only the rounded position exists, noise, late = a moved pin shows
     -- one picture later, thought = the addon believes that it does, totems = more than one, zoomSpeed,
     -- mouse = its reports per second, limit = something in the way of the camera from the start,
-    -- reel = how far the zoom has got at the start
+    -- reel = how far the zoom has got at the start, told = what a frame that hangs on the marker hears of the coming
+    -- picture: nil nothing at all, "once", "twice" (the old place first), "parked" (nothing when the pin was moved
+    -- in this frame), "old" (only the place of the picture before)
     -- ------------------------------------------------------------------------------------------------
     local function start(o)
         seed = o.seed or SEED
+        if o.told == nil then o.told = TOLD end
         M.falling, M.form, M.mounted = false, nil, nil
         JumpOrAscendStart = not o.noJumpKey and function() end or nil
         IsFalling = function() if o.secret then return M.Secret() end return M.falling end
@@ -72,7 +77,7 @@ return function(test, setup, M, current, cast, visibleCount, eq, near, truthy, o
     local function stop()
         JumpOrAscendStart, IsFalling, GetShapeshiftFormID, CreateVector2D, C_Map.GetWorldPosFromMapPos = nil, nil, nil, nil, nil
         M.falling, M.form, M.mounted, M.mouse, M.mouselook, M.navValid, M.navClamped = false, nil, nil, {}, false, true, false
-        M.worldMapShown = false
+        M.worldMapShown, M.navAnchorError = false, nil
         time = nil
     end
 
@@ -87,23 +92,29 @@ return function(test, setup, M, current, cast, visibleCount, eq, near, truthy, o
         end
     end
 
-    -- One frame: w.L, w.R = mouse buttons, w.limit = something in the way of the camera, w.blind = the pin cannot
-    -- be read, w.key = the jump key, w.up = in the air, w.stun
-    local function frame(w, move)
-        local dt = max(0.3, 1 + 0.08 * gauss()) / w.fps
-        w.t = w.t + dt
-        -- the pin can be read where the last picture had it
+    -- The game puts its marker where the picture it is about to draw has the pin: there the next frame reads it.
+    local function marker(w)
+        w.dt = w.nextdt or max(0.3, 1 + 0.08 * gauss()) / w.fps
         local seen = w.shown
         local pn, pw = M.PinWorld()
         if w.o.late then pn, pw, w.pn, w.pw = w.pn, w.pw, pn, pw end
         local x, y
         if pn then x, y = project(seen, pn, pw, seen.z) end
         M.navValid, M.navClamped = pn ~= nil and not w.blind, false
+        if not M.navFrame then return end
         if x and x > 15 and x < W - 15 and y > 15 and y < H - 15 then
             M.navFrame._cx, M.navFrame._cy = x + w.noise * gauss(), y + w.noise * gauss()
         else
             M.navClamped, M.navFrame._cx, M.navFrame._cy = true, 0, 0
         end
+    end
+
+    -- One frame: w.L, w.R = mouse buttons, w.limit = something in the way of the camera, w.blind = the pin cannot
+    -- be read, w.key = the jump key, w.up = in the air, w.stun
+    local function frame(w, move)
+        if not w.dt then marker(w) end
+        local dt, seen = w.dt, w.shown
+        w.t = w.t + dt
         -- the world moves on
         local yaw, pitch = w.yaw, w.pitch
         if move then move(w.t, dt, w) end
@@ -128,7 +139,11 @@ return function(test, setup, M, current, cast, visibleCount, eq, near, truthy, o
         M.zoom = w.zoom
         M.Advance(dt)
         if w.key then w.key = nil JumpOrAscendStart() end
+        local told, pins = w.o.told, M.navSetCount
         M.Update(AoEKingGround, dt)
+        if told == "twice" or told == "old" then M.Layout() end
+        marker(w)
+        if told == "once" or told == "twice" or told == "parked" and pins == M.navSetCount then M.Layout() end
     end
 
     -- how far the drawn outline of one totem is from the ground: worst, mean, points drawn, points to be seen
@@ -229,6 +244,40 @@ return function(test, setup, M, current, cast, visibleCount, eq, near, truthy, o
     local function wrap(a) return (a + pi) % (2 * pi) - pi end
     local function go(w, dt, dir, speed)
         w.n, w.w = w.n + (speed or 7) * dt * cos(dir), w.w + (speed or 7) * dt * sin(dir)
+    end
+
+    -- A character between two totems, panning in bursts and stopping
+    -- abruptly with the mouse still held. Vary the view and frame rate.
+    for _, fps in ipairs({30, 60, 120}) do
+        for _, stepped in ipairs({false,true}) do
+            local name = ("two circles, %s at %d fps"):format(stepped and "steps" or "braking",fps)
+            case(name, function()
+                local o = {fps=fps, zoom=29, pitch=32, saved=2.252, ht=2.252, n=-7, w=4,
+                    seconds=6, settle=1, totems={[8227]=1,[8512]=4}, slot=4}
+                local rebound, held, samples, last, previous, before = 0,0,0
+                local r=run(o,function(t,dt,w)
+                    w.L = t>0.8
+                    local s=max(0,t-1)
+                    local i=floor(s/0.62)
+                    local u=min(1,(s-i*0.62)/0.345)
+                    if stepped then u=floor(u*5)/5 end
+                    local a=(i%2==0 and u or 1-u)
+                    w.yaw=0.3+rad(85)*a
+                    w.pitch=rad(32+26*a)
+                end,function(t,w,ns,worst,n)
+                    local view=ns.Camera.state.shown
+                    if view and n>0 and previous and before and previous.pitch==w.pitch and before.pitch==w.pitch then
+                        local jump=abs(view.pitch-last.pitch)*w.f
+                        rebound=max(rebound,jump)
+                        held=held+jump
+                        samples=samples+1
+                    end
+                    last,before,previous=view,previous,w.shown
+                end)
+                report(name,r)
+                out(("          held pitch motion: max %.2f mean %.2f frames %d"):format(rebound,held/max(1,samples),samples))
+            end)
+        end
     end
 
     -- the wild swing of the older tests: up to 360 degrees a second, tilting at the same time
@@ -788,6 +837,267 @@ return function(test, setup, M, current, cast, visibleCount, eq, near, truthy, o
     end
 
     -- ------------------------------------------------------------------------------------------------
+    -- A real hand
+    -- ------------------------------------------------------------------------------------------------
+    -- Two seconds out of a recording of play, standing, with the left button held. For every picture: its time in ms,
+    -- then how far the view turned and tilted, in 0.01 degrees. It starts, stops and jerks as no even swing does: a
+    -- rule for the next step that helped in the made-up swings was worse than none here.
+    local HAND = [[
+        9 68 15, 10 157 0, 10 68 0, 9 89 0, 10 68 0, 10 158 0, 10 67 0, 11 113 -30, 10 89 -15, 10 158 -27, 9 113 -3,
+        9 112 -45, 9 45 -15, 9 112 -15, 11 136 -15, 10 67 0, 9 90 -45, 10 45 0, 12 225 -15, 9 90 0, 9 158 0, 10 134 0,
+        9 158 0, 11 337 0, 12 158 0, 9 247 0, 9 180 0, 10 450 0, 11 248 0, 12 382 0, 10 247 0, 9 136 0, 11 157 0,
+        11 383 0, 9 202 0, 10 248 0, 11 135 0, 11 405 0, 12 180 0, 10 315 0, 10 134 0, 12 113 0, 9 157 0, 12 315 45,
+        13 91 0, 12 270 15, 11 67 0, 11 165 20, 10 165 20, 9 165 20, 9 45 0, 9 113 30, 8 45 0, 12 135 0, 11 67 15,
+        11 23 0, 11 0 0, 12 0 0, 11 0 2, 10 0 -2, 12 0 0, 10 0 0, 10 0 0, 10 0 0, 14 0 0, 15 0 0, 12 0 0, 11 0 0,
+        10 0 0, 11 0 0, 9 0 0, 9 0 0, 8 0 0, 8 0 0, 9 0 0, 9 0 0, 8 0 0, 11 0 0, 11 0 0, 10 0 0, 10 0 0, 10 0 0,
+        12 0 0, 10 0 0, 11 0 0, 9 0 0, 9 0 0, 12 0 0, 10 0 0, 9 67 30, 10 68 30, 12 112 60, 11 45 30, 12 90 90,
+        10 83 125, 9 82 125, 12 83 125, 10 90 210, 9 45 105, 10 0 90, 11 0 75, 10 0 150, 9 0 75, 9 0 60, 8 0 75,
+        10 0 60, 9 0 90, 9 -23 121, 10 -22 122, 10 -22 12, 11 0 75, 10 0 30, 10 -23 76, 10 -22 74, 9 0 45, 10 -23 75,
+        9 -67 90, 13 -68 181, 17 -45 120, 9 -45 120, 8 -45 120, 11 -45 195, 8 -67 105, 10 0 135, 9 -23 105, 8 -22 135,
+        9 0 135, 8 -45 105, 8 -68 195, 11 -67 164, 10 -45 361, 10 -79 308, 12 -79 307, 9 -22 270, 8 0 226, 9 -90 225,
+        9 0 255, 9 0 255, 8 0 255, 8 -23 255, 12 -45 510, 10 -45 165, 12 1 75, 11 -1 0, 9 0 0, 14 0 0, 12 0 0, 13 0 0,
+        9 0 0, 12 0 0, 11 -91 0, 11 0 0, 11 0 0, 10 -21 0, 9 0 0, 12 0 0, 10 0 0, 11 -22 0, 11 0 0, 11 0 0, 11 0 0,
+        13 0 0, 10 0 0, 13 0 0, 14 0 0, 12 0 0, 10 0 0, 11 -24 0, 10 -113 0, 10 -180 0, 8 -134 -60, 9 -202 -105,
+        8 -271 -150, 9 -248 -135, 9 -247 -135, 9 -315 -195, 8 -315 -180, 9 -630 -390, 8 -315 -240, 11 -292 -240,
+        11 -315 -240, 10 -518 -510, 10 -292 -316, 11 -203 -210, 8 -157 -285, 11 -150 -270, 11 -150 -270, 13 -150 -270,
+        9 -68 -240, 9 -67 -105, 11 -45 -135, 13 -45 -150, 10 -112 -120, 9 -23 -105, 10 -45 -105, 9 -90 -210,
+        10 -23 -135, 10 -67 -150, 12 -68 -150, 11 -67 -151, 13 -135 -225, 11 -67 -135, 12 -68 -135, 11 -67 -240,
+        11 -91 -120, 12 -67 -240, 11 -113 -105, 10 -22 -105, 13 -53 -134, 16 -52 -134, 11 -53 -134, 10 -45 -63,
+        13 -22 -15, 12 -23 0, 11 0 0, 11 -22 -15, 10 0 0, 11 -45 0]]
+    local function handed(together, told)
+        local steps, k = {}, 0
+        for dt, yaw, pitch in HAND:gmatch("(%d+) (%-?%d+) (%-?%d+)") do
+            local i = floor(k / together) + 1
+            local s = steps[i] or { 0, 0, 0 }
+            steps[i], k = { s[1] + dt / 1000, s[2] + rad(yaw / 100), s[3] + rad(pitch / 100) }, k + 1
+        end
+        local at, last = 0, 0
+        for _, s in ipairs(steps) do last = last + s[1] end
+        return { told = told, fps = 100 / together, zoom = 16.1, yaw = rad(-11), pitch = 12.5, saved = 2.252, ht = 2.252,
+            n = -7, w = 4, seconds = 1 + last, settle = 1, totems = { [8227] = 1, [8512] = 4 }, slot = 4 }, function(t, _, w)
+            w.L = t > 0.5
+            if t > 0.8 and steps[at + 1] then
+                at = at + 1
+                w.yaw, w.pitch = w.yaw + steps[at][2], w.pitch + steps[at][3]
+                w.nextdt = (steps[at + 1] or steps[at])[1]
+            end
+        end
+    end
+    for _, c in ipairs({
+        -- pictures a second; mean, worst and pictures over 40 px when the marker never speaks up, then when it does
+        -- (1.1.2-beta1: 5.6, 58.3 and 5; 8.6, 59.2 and 5; 13.5, 123.3 and 10)
+        { 100, 1, { 5.5, 76, 6 }, { 0.6, 4, 0 } }, { 50, 2, { 8.5, 76, 7 }, { 0.6, 4, 0 } },
+        { 33, 3, { 13.4, 128, 9 }, { 0.6, 4, 0 } },
+    }) do
+        local name = ("a real hand, %d fps"):format(c[1])
+        case(name, function()
+            for i, told in ipairs({ false, "once" }) do
+                local o, move = handed(c[2], told)
+                local l = c[i + 2]
+                check(name .. (told and ", told" or ""), run(o, move), { mean = l[1], worst = l[2], far = l[3] })
+            end
+        end)
+    end
+
+    -- ------------------------------------------------------------------------------------------------
+    -- The marker of the picture that is being made (ns.Nav.Watch, ns.Camera.Late)
+    -- ------------------------------------------------------------------------------------------------
+    -- a hand that nudges the view up and down and holds it, as in a player's video of 1.1.2-beta1
+    local function nudge(stepped)
+        return function(t, _, w)
+            w.L = t > 0.8
+            local s = max(0, t - 1)
+            local i = floor(s / 0.36)
+            local u = min(1, (s - i * 0.36) * (stepped and 1000 or 5))
+            w.pitch = rad(45 + (stepped and 2.1 or 14) * (i % 2 == 0 and u or 1 - u))
+        end
+    end
+    local function nudged(told, fps, settle)
+        return { told = told, fps = fps, zoom = 25, pitch = 45, saved = 2.252, ht = 2.252, n = -7, w = 4,
+            seconds = 5, settle = settle or 1, totems = { [8227] = 1, [8512] = 4 }, slot = 4 }
+    end
+    -- how far the circle moves in a picture in which the view stands still
+    local function still()
+        local last, view, k = nil, nil, { n = 0, sum = 0, max = 0 }
+        return k, function(_, w, ns, _, n)
+            local now = ns.Camera.state.shown
+            if last and now and n > 0 and last.pitch == w.shown.pitch and last.yaw == w.shown.yaw then
+                local jump = (abs(now.pitch - view.pitch) + abs(wrap(now.yaw - view.yaw))) * w.f
+                k.n, k.sum, k.max = k.n + 1, k.sum + jump, max(k.max, jump)
+            end
+            last, view = w.shown, now
+        end
+    end
+    for _, c in ipairs({
+        -- frames a second, in steps; then mean, worst and the largest jump while the view stands still: first when the
+        -- marker never speaks up, then when it does (1.1.2-beta1 in steps: jumps of 98, 98, 101 and 511.5)
+        { 30, true, { 3.8, 33, 72 }, { 0.8, 4, 4 } }, { 40, true, { 3, 33, 72 }, { 0.8, 4, 4 } },
+        { 60, true, { 2.3, 33, 64 }, { 0.8, 4, 4 } }, { 120, true, { 1.4, 33, 62 }, { 0.8, 4, 4 } },
+        { 30, false, { 5.5, 40, 49 }, { 1, 6, 5 } }, { 40, false, { 3.6, 33, 42 }, { 1, 6, 5 } },
+        { 60, false, { 2, 22, 30 }, { 1, 6, 5 } }, { 120, false, { 1.1, 11, 14 }, { 0.9, 10, 5 } },
+    }) do
+        local name = ("the view is nudged %s, %d fps"):format(c[2] and "in steps" or "smoothly", c[1])
+        case(name, function()
+            for i, told in ipairs({ false, "once" }) do
+                local k, each = still()
+                -- (with the word: without the first nudges, in which it still has to prove itself)
+                local r, l = run(nudged(told, c[1], told and 2.2), nudge(c[2]), each), c[i + 2]
+                check(name .. (told and ", told" or ""), r, { mean = l[1], worst = l[2] })
+                out(string.format("          jumps while the view stands still: %.2f px on average, %.2f at most", k.sum / max(1, k.n), k.max))
+                if not MEASURE then truthy(k.max < l[3], "jumps by " .. k.max .. " px while the view stands still") end
+            end
+        end)
+    end
+
+    local function sway(t, _, w)
+        w.L = t > 0.5
+        w.yaw, w.pitch = 0.3 + 0.4 * sin(2 * t), rad(45 + 8 * sin(3 * t))
+    end
+    local function swayed(o)
+        o.told, o.zoom, o.pitch, o.saved, o.ht = "once", 25, 45, 2.252, 2.252
+        o.seconds, o.settle = o.seconds or 6, o.settle or 1
+        return o
+    end
+
+    case("the marker speaks up twice in a picture: as good as once", function()
+        local a, b = run(nudged("once", 60), nudge()), run(nudged("twice", 60), nudge())
+        near(b.mean, a.mean, 0.01, "mean")
+        near(b.worst, a.worst, 0.01, "worst")
+        truthy(b.ns.Nav.watch.twice > 60, "twice " .. b.ns.Nav.watch.twice)
+        eq(b.ns.Nav.watch.wrong, 0, "wrong")
+    end)
+
+    case("the marker only tells of the picture before: nobody believes it", function()
+        local a, b = run(nudged(false, 60), nudge()), run(nudged("old", 60), nudge())
+        near(b.mean, a.mean, 1e-6, "mean")
+        near(b.worst, a.worst, 1e-6, "worst")
+        eq(b.ns.Camera.lates.n, 0, "used")
+        truthy(b.ns.Nav.watch.wrong > 20, "wrong " .. b.ns.Nav.watch.wrong)
+    end)
+
+    case("the marker says nothing in the pictures in which the pin moved", function()
+        local r = run(nudged("parked", 60), nudge())
+        check("no word when the pin moved", r, { mean = 1.1, worst = 18 })
+        truthy(r.ns.Nav.watch.missed > 0 and r.ns.Nav.watch.wrong == 0, r.ns.Camera.WordReport())
+    end)
+
+    for _, gap in ipairs({ 0, 5 }) do
+        local name = "the game makes a new marker while the view turns, " .. gap .. " frames without one"
+        case(name, function()
+            local left, old, heard
+            local r = run(swayed({}), function(t, dt, w)
+                sway(t, dt, w)
+                if t > 3 and not old then
+                    old, left = M.navFrame, gap
+                    M.FireEvent("NAVIGATION_FRAME_DESTROYED")
+                    M.navFrame = nil
+                end
+                if left == 0 then
+                    M.navFrame = CreateFrame("Frame")
+                    M.navFrame._cx, M.navFrame._cy = old._cx, old._cy
+                    M.FireEvent("NAVIGATION_FRAME_CREATED")
+                    heard = current().Nav.watch.heard
+                end
+                if left then left = left - 1 end
+            end)
+            check(name, r, { mean = 1.1, worst = 6 })
+            truthy(r.ns.Nav.watch.heard > heard + 150, "the new marker is heard: " .. r.ns.Nav.watch.heard - heard)
+            eq(r.ns.Nav.watch.good, r.ns.Nav.watch.need, "and believed")
+            eq(#r.ns.log, 0, table.concat(r.ns.log, " | "))
+        end)
+    end
+
+    for _, how in ipairs({ "secret", "refused", "gone" }) do
+        case("the marker is " .. how .. " for a moment: no error, and then it is used again", function()
+            local read, used
+            -- (after an error it is left alone for 10 s)
+            local r = run(swayed({ seconds = how == "refused" and 14 or 6 }), function(t, dt, w)
+                sway(t, dt, w)
+                read = read or C_Navigation.GetFrame
+                C_Navigation.GetFrame = (t < 2 or t > 2.5) and read or function()
+                    if how == "secret" then return M.Secret() elseif how == "refused" then error("refused", 0) end
+                end
+                if t > 2 and not used then used = current().Camera.lates.n end
+            end)
+            check("the marker is " .. how .. " for a moment", r, { mean = 2.2, worst = 75, far = 7, hidden = 24 })
+            truthy(r.ns.Camera.lates.n > used + 100, "used again: " .. r.ns.Camera.WordReport())
+            eq(#r.ns.log, 0, table.concat(r.ns.log, " | "))
+        end)
+    end
+
+    case("the game does not let a frame hang on the marker: the circles stay, and it is tried again later", function()
+        local r = run(swayed({ fps = 30, seconds = 13 }), function(t, dt, w)
+            M.navAnchorError = t < 4 and "refused" or nil
+            sway(t, dt, w)
+        end, function(t, _, ns)
+            local h = ns.Nav.watch
+            if t > 5 and t < 10 then
+                eq(h.error, "refused")
+                eq(h.heard, 0, "heard")
+            end
+        end)
+        check("no frame on the marker for 10 s", r, { mean = 1.3, worst = 13 })
+        truthy(r.ns.Camera.lates.n > 30, "used later: " .. r.ns.Camera.WordReport())
+        eq(#r.ns.log, 0, table.concat(r.ns.log, " | "))
+    end)
+
+    case("an error while the word is used: said once, and the circles stay with the guess", function()
+        local broken = function() error("broken", 0) end
+        local r = run(swayed({ settle = 2.5 }), function(t, dt, w)
+            sway(t, dt, w)
+            if t > 2 then current().Camera.Late = broken end
+        end)
+        check("an error while the word is used", r, { mean = 1.1, worst = 10 })
+        eq(#r.ns.log, 1, table.concat(r.ns.log, " | "))
+        truthy(r.ns.log[1]:find("late", 1, true), r.ns.log[1])
+        truthy(not r.ns.Ground._paused, "the circles were switched off")
+    end)
+
+    case("a word that comes long after the frame, or too often, is not used", function()
+        local w, ns = start(swayed({}))
+        for _ = 1, 90 do frame(w, sway) end
+        local h, c = ns.Nav.watch, ns.Camera
+        eq(h.good, h.need, "believed")
+        w.o.told = false
+        frame(w, sway)
+        local shown, hear, calls = c.state.shown, h.frame._scripts.OnSizeChanged, 0
+        M.Advance(0.06)
+        truthy(M.Layout(), "the marker spoke up")
+        eq(c.state.shown, shown, "a late word was used")
+        frame(w, sway)
+        local late = c.Late
+        c.Late = function(...) calls = calls + 1 return late(...) end
+        for k = 1, 50 do hear(h.frame, 900 + k, 500) end
+        truthy(calls > 0 and calls <= 4, "used " .. calls .. " times in one picture")
+        c.Late = late
+    end)
+
+    case("a jump, a walk and a turn with the word", function()
+        for _, c in ipairs({
+            { "a jump while the view turns", { mean = 2.1, worst = 13 }, function(t, dt, w)
+                sway(t, dt, w)
+                local s = (t - 1.5) % 1.5
+                if t > 1.5 and s < dt then w.key = true end
+                local up = t > 1.5 and s < 0.8
+                w.up, w.z = up, up and 7.9 * s - 9.85 * s * s or 0
+            end },
+            { "a walk while the view turns", { mean = 1, worst = 6 }, function(t, dt, w)
+                sway(t, dt, w)
+                if t > 1 then go(w, dt, 2 * t, 7) end
+            end },
+            { "running with the right button", { mean = 1.1, worst = 5 }, function(t, dt, w)
+                w.R = t > 0.5
+                w.yaw = 0.3 + 0.6 * sin(1.5 * t)
+                if t > 1 then go(w, dt, w.yaw, 7) end
+            end },
+        }) do
+            local r = run(swayed({ settle = 1.2 }), c[3])
+            check(c[1] .. ", told", r, c[2])
+            truthy(r.ns.Nav.watch.wrong == 0, r.ns.Camera.WordReport())
+        end
+    end)
+
+    -- ------------------------------------------------------------------------------------------------
     -- Settings, self-check, recording, developer commands
     -- ------------------------------------------------------------------------------------------------
     case("another marker mode and back", function()
@@ -856,6 +1166,31 @@ return function(test, setup, M, current, cast, visibleCount, eq, near, truthy, o
         eq(AoEKingDB.diag.auto, true, "an automatic one")
         eq(AoEKingDB.diag.frames, nil, "without the frames")
         eq(r.ns.Camera.edge, nil, "and without the self-check")
+    end)
+
+    case("a recording keeps what was heard of every picture, and what the next frame read there", function()
+        local r = run({ told = "once", seconds = 8 }, function(t, dt, w)
+            fight()(t, dt, w)
+            if t > 0.6 and not w.asked then w.asked = true SlashCmdList.AOEKING("record 10") end
+        end)
+        SlashCmdList.AOEKING("record stop")
+        local d, at, count = AoEKingDB.diag, {}, 0
+        for name in d.columns:gmatch("[^|]+") do count = count + 1 at[name] = count end
+        local heard, mended, off = 0, 0, 0
+        for _, line in ipairs(d.frames) do
+            local v = {}
+            for value in line:gmatch("[^|]+") do v[#v + 1] = tonumber(value) or value end
+            eq(#v, count, "one value for each column")
+            local hx, hy, x, y, fix = v[at.hearX], v[at.hearY], v[at.readX], v[at.readY], v[at.fix]
+            if hx ~= 0 and x ~= 0 then heard, off = heard + 1, max(off, abs(hx - x), abs(hy - y)) end
+            if fix > 0 then mended = mended + 1 end
+        end
+        truthy(heard > 0.9 * #d.frames, "heard in " .. heard .. " of " .. #d.frames .. " pictures")
+        truthy(off < 0.021, "heard " .. off .. " away from what was read")
+        truthy(mended > 20, "mended in " .. mended .. " pictures")
+        local word = d.samples[#d.samples].track.word
+        truthy(word:find("proven=yes", 1, true), word)
+        truthy(r.ns.DiagnosticReport():find("\npicture: proven=yes heard=%d+ agreed=%d+ wrong=0"), "the diagnostic")
     end)
 
     case("the developer commands", function()

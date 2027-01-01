@@ -499,6 +499,16 @@ local function statusLine()
     if n == 0 then return own and L.STATUS_WAITING_AREA or L.STATUS_WAITING, "muted" end
     local mode = tostring(ns.Ground._mode or "")
     if mode == "noPosition" then return L.STATUS_NO_POSITION, "muted" end
+    if ns.Instance.state.kind then
+        local visible = 0
+        for _, reg in pairs(ns.Tracker.active) do
+            if reg.n and reg.map == ns.Instance.state.map and not reg.test then visible = visible + 1 end
+        end
+        if visible == 0 then return ns.Instance.RecoveryHint() or L.STATUS_NO_POSITION, "muted" end
+        n = visible
+        if mode == "instance" then return string.format(L.STATUS_LOCAL, n), "muted" end
+        if mode == "noAnchor" then return L.STATUS_ALIGN, "muted" end
+    end
     if mode == "noAnchor" or mode == "" then return own and L.STATUS_HIDDEN_AREA or L.STATUS_HIDDEN, "muted" end
     if own then return string.format(L.STATUS_AREA, n), "ok" end
     if mode:find("^attached") or mode == "estimate" then return string.format(L.STATUS_ATTACHED, n), "ok" end

@@ -2,4 +2,6 @@
 	<Binding name="AOEKING_GROUND" header="AOEKING" category="ADDONS">AoEKing_Binding("ground")</Binding>
 	<Binding name="AOEKING_RADAR" category="ADDONS">AoEKing_Binding("radar")</Binding>
 	<Binding name="AOEKING_CONFIG" category="ADDONS">AoEKing_Binding("config")</Binding>
+	<Binding name="AOEKING_ALIGN" category="ADDONS">AoEKing_Binding("align")</Binding>
+	<Binding name="AOEKING_ANCHOR" category="ADDONS">AoEKing_Binding("anchor")</Binding>
 </Bindings>

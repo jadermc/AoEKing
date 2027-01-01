@@ -4,6 +4,7 @@
 -- writes to WTF\Account\<account>\SavedVariables\AoEKing.lua on /reload or logout.
 -- A recording you start yourself also keeps every frame (data.frames: what the camera solver read, enough to
 -- replay it later) and compares the drawn circles with the game twice a second (Camera.lua, C.edge).
+-- The command is in the test builds only (TestBuild.lua).
 -- Used to fix problems from real measurements instead of guesses. Nothing leaves the PC.
 local ADDON, ns = ...
 local R = {}
@@ -16,6 +17,7 @@ local MAX_FRAMES = 12000  -- about 1.5 MB
 local KEEP = 86400        -- s: a recording made by hand is not replaced by an automatic one for a day
 R.MAX_AGE = 7 * 86400     -- s: drop old recordings automatically after 7 days
 local data, untilT, lastT
+local instanceText, instanceT
 
 local function isSecret(v) return ns.Tracker.IsSecret(v) end
 
@@ -112,11 +114,11 @@ function R.Start(arg, quiet)
         stamp = time and time() or nil, modes = {},
     }
     if not quiet then
-        -- Only a manual test in a beta can try the player's own position in a five-player dungeon.
+        -- Optional developer-only counters for the raw personal APIs, independent of rendering.
         if tostring(ns.version):find("beta", 1, true) and ns.Tracker.Class() == "SHAMAN" then
             data.dungeon = { checks = 0, readable = 0 }
         end
-        data.columns = "t|dt|n|w|unitN|unitW|facing|zoom|flags|readX|readY|pinN|pinW|mode|how|yaw|pitch|dist|aim|drawnN|drawnW"
+        data.columns = "t|dt|n|w|unitN|unitW|facing|zoom|flags|readX|readY|pinN|pinW|mode|how|yaw|pitch|dist|aim|drawnN|drawnW|hearX|hearY|fix"
         data.frames = {}
         if ns.Camera then
             ns.Camera.checks = { n = 0, sum = 0, max = 0 }
@@ -135,7 +137,7 @@ function R.Start(arg, quiet)
         data.cameraNames = #listCameraCVars()
     end
     AoEKingDB.diag = data
-    untilT, lastT = GetTime() + seconds, 0
+    untilT, lastT, instanceText, instanceT = GetTime() + seconds, 0, nil, nil
     ns.Recorder = R
     R.Event("start", seconds)
     for e, reg in pairs(ns.Tracker.active) do
@@ -170,9 +172,32 @@ function R.Dungeon()
     return R.Active() and data and data.dungeon
 end
 
+-- Where your position is hidden there are no samples: keep what the addon knows of your place and your view there,
+-- each time it changes (the lines of /aoe diag: no names, no coordinates).
+local INSTANCE_EVERY = 0.5
+local function instanceState(now)
+    if data.auto or not ns.Instance.state.kind or now - (instanceT or 0) < INSTANCE_EVERY then return end
+    instanceT = now
+    local lines = {}
+    ns.Instance.Report(lines)
+    local text = table.concat(lines, " ; ")
+    if text == "" or text == instanceText then return end
+    instanceText = text
+    R.Event("instance", ns.Ground._mode or "-", text)
+end
+
 -- No ground frames arrive while position is hidden. Finish on time even in that case.
 function R.CheckTime()
-    if R.Active() and GetTime() >= untilT then R.Stop("time") end
+    if not R.Active() then return end
+    local now = GetTime()
+    if now >= untilT then R.Stop("time") else instanceState(now) end
+end
+
+-- "/aoe record [seconds]", "/aoe record stop", "/aoe record clear"
+function R.Command(rest)
+    if rest == "clear" then R.Clear()
+    elseif rest == "stop" or (rest == "" and R.Active()) then R.Stop("command")
+    else R.Start(rest) end
 end
 
 -- Removes stale automatic recordings and recordings older than MAX_AGE on login.
@@ -281,7 +306,9 @@ function R.Event(kind, ...)
 end
 
 -- One line per frame. Flags: L, R mouse buttons, C the camera is being moved, F in the air, I indoors, E the
--- pin was on the edge of a circle, * the position is the rounded one.
+-- pin was on the edge of a circle, * the position is the rounded one. hearX, hearY: where ns.Nav.Watch heard the
+-- marker of the picture that readX, readY belong to, before it was drawn (0: nothing); fix: by how many pixels the
+-- guess missed it there (0: nothing to mend, -1: nothing heard).
 local function yes(ask, ...)
     local v = ask and ask(...)
     return not isSecret(v) and v and true or false
@@ -291,18 +318,19 @@ local function frame(t, base, pn, pw, how)
     local list, K = data.frames, ns.Camera
     if #list >= MAX_FRAMES then return end
     local fr, trk = K.frame, ns.Ground._track or {}
-    local un, uw = UnitPosition("player")
-    if isSecret(un) or isSecret(uw) then un, uw = nil, nil end
+    local ok, un, uw = pcall(UnitPosition, "player")
+    if not ok or isSecret(un) or isSecret(uw) then un, uw = nil, nil end
     local zoom = GetCameraZoom and GetCameraZoom()
     if isSecret(zoom) then zoom = nil end
     local flags = (yes(IsMouseButtonDown, "LeftButton") and "L" or "") .. (yes(IsMouseButtonDown, "RightButton") and "R" or "")
         .. (ns.Ground.CameraInputActive() and "C" or "") .. (yes(IsFalling) and "F" or "") .. (yes(IsIndoors) and "I" or "")
         .. (fr.visit and "E" or "") .. (ns.Tracker.fine and ns.Tracker.fine.used and "" or "*")
     list[#list + 1] = string.format(
-        "%.4f|%.5f|%.4f|%.4f|%.3f|%.3f|%.5f|%.3f|%s|%.2f|%.2f|%.4f|%.4f|%s|%s|%.5f|%.5f|%.3f|%.3f|%.4f|%.4f",
+        "%.4f|%.5f|%.4f|%.4f|%.3f|%.3f|%.5f|%.3f|%s|%.2f|%.2f|%.4f|%.4f|%s|%s|%.5f|%.5f|%.3f|%.3f|%.4f|%.4f|%.2f|%.2f|%.2f",
         t, ns.Ground.elapsed or 0, pn or 0, pw or 0, un or 0, uw or 0, ns.Tracker.Facing() or -1, tonumber(zoom) or -1,
         flags, fr.x or 0, fr.y or 0, fr.n or 0, fr.w or 0, tostring(ns.Ground._mode), how,
-        trk.yaw or 0, trk.pitch or 0, trk.dist or 0, trk.ht or 0, trk.pn or 0, trk.pw or 0)
+        trk.yaw or 0, trk.pitch or 0, trk.dist or 0, trk.ht or 0, trk.pn or 0, trk.pw or 0,
+        fr.hx or 0, fr.hy or 0, fr.fix or -1)
 end
 
 -- Called by Ground.Update every frame while recording; keeps one sample every RATE seconds.
@@ -369,6 +397,7 @@ function R.Sample(base, onScreen, otherPlates, pn, pw)
                 m.views, m.lead, m.late = cs.bank and #cs.bank or 0, C.Lead(), C.late or false
                 m.numb, m.walls, m.body = cs.numb or false, cs.walls or false, C.AimKey()
                 m.edge = C.checks.n > 0 and { C.checks.n, round(C.checks.sum / C.checks.n, 2), round(C.checks.max, 2) } or nil
+                m.word = C.WordReport()
             end
         end
     end

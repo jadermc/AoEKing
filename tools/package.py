@@ -13,6 +13,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DEV = {"Dev.lua", "Probe.lua"}
+LEFT_OUT = {"dev": set(), "public": DEV}
+GLOBALS = re.compile(r"AoEKing|BINDING_(HEADER|NAME)_AOEKING|SLASH_AOEKING\d")
 
 
 def tool(name):
@@ -27,6 +29,12 @@ def run(*args, cwd=ROOT):
     env.pop("ONLY", None)
     env.pop("SHARD", None)
     subprocess.run(args, cwd=cwd, check=True, env=env)
+
+
+def leaks(luac, path):
+    """Variables that an addon file writes for the whole game to see although they are not ours by name."""
+    code = subprocess.run([luac, "-l", "-p", path], check=True, stdout=subprocess.PIPE, text=True).stdout
+    return sorted({name for name in re.findall(r"\bSETGLOBAL\b.*;\s*(\S+)", code) if not GLOBALS.match(name)})
 
 
 def suite(lua, parts=6):
@@ -44,10 +52,9 @@ def suite(lua, parts=6):
     print(f"whole suite: {total} tests, 0 failure(s)", flush=True)
 
 
-def build(public):
+def build(flavor):
     lines = (ROOT / "AoEKing.toc").read_text(encoding="utf-8").splitlines()
-    if public:
-        lines = [line for line in lines if line.strip() not in DEV]
+    lines = [line for line in lines if line.strip() not in LEFT_OUT[flavor]]
     modules = [s.strip() for s in lines if s.strip() and not s.startswith("#")]
     if any(Path(s).name != s or not s.endswith(".lua") for s in modules):
         raise ValueError("Unexpected addon manifest entry.")
@@ -71,7 +78,7 @@ def verify(lua, archive, flavor):
         paths = z.namelist()
         if (z.testzip() or len(paths) != len(set(paths))
                 or any(not p.startswith("AoEKing/") or p.endswith(".md") for p in paths)
-                or (flavor == "public" and any(f"AoEKing/{name}" in paths for name in DEV))):
+                or any(f"AoEKing/{name}" in paths for name in LEFT_OUT[flavor])):
             raise ValueError("Unexpected archive contents.")
         z.extractall(tmp)
         run(lua, ROOT / "tests/check_package.lua", ROOT / "tests", flavor, cwd=Path(tmp) / "AoEKing")
@@ -79,7 +86,7 @@ def verify(lua, archive, flavor):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="Test both layouts without saving a ZIP.")
+    parser.add_argument("--check", action="store_true", help="Test every layout without saving a ZIP.")
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument("--candidate", action="store_true", help="Save a local test copy of the public layout.")
     layout.add_argument("--public", action="store_true", help="Require a release manifest and omit developer modules.")
@@ -101,13 +108,15 @@ def main():
     for folder in (ROOT, ROOT / "tests", ROOT / "tools"):
         for path in sorted(folder.glob("*.lua")):
             run(luac, "-p", path)
+            if folder == ROOT and leaks(luac, path):
+                raise SystemExit(f"{path.name} writes globals: {', '.join(leaks(luac, path))}")
     suite(lua)
-    dev, public = build(False), build(True)
-    verify(lua, dev, "dev")
-    verify(lua, public, "public")
+    archives = {flavor: build(flavor) for flavor in LEFT_OUT}
+    for flavor, archive in archives.items():
+        verify(lua, archive, flavor)
     if opts.check:
         return
-    archive = public if opts.public or opts.candidate else dev
+    archive = archives["public" if opts.public or opts.candidate else "dev"]
     suffix = "-candidate" if opts.candidate else "" if opts.public or version.startswith("0.4.") else "-dev"
     out = ROOT / "dist" / f"AoEKing-{version}{suffix}.zip"
     out.parent.mkdir(exist_ok=True)

@@ -86,6 +86,7 @@ local function setup(opts)
         modules = {}
         for _, name in ipairs(files) do
             local dev = name == "Dev.lua" or name == "Probe.lua"
+                or name == "TestBuild.lua" and opts.playerBuild ~= "test"
             if not (opts.playerBuild and dev) and not (opts.englishOnly and name:match("^Locale%-")) then
                 modules[#modules + 1] = name
             end
@@ -186,6 +187,8 @@ test("login: English commands and radius parsing work without translation files"
     setup({playerBuild = true, englishOnly = true})
     eq(ns.language, "enUS")
     eq(#ns.languages, 1)
+    eq(type(ns.Commands.align), "function")
+    eq(type(ns.Commands.anchor), "function")
     eq(ns.Geo.RadiusFromText("party members within 20 yards"), 20)
     eq(ns.Geo.RadiusFromText("no range"), nil)
     eq(#ns.log, 0)
@@ -2702,6 +2705,7 @@ local function microRun(o)
 end
 
 dofile("tests/curve_regressions.lua")(test, setup, eq, truthy, near, out)
+dofile("tests/instance_regressions.lua")(test, setup, M, cast, frames, eq, truthy, near, out, TRUTH)
 dofile("tests/nav_regressions.lua")(test, setup, M, function() return ns end, eq, truthy, near)
 dofile("tests/restore_regressions.lua")(test, setup, M, TRUTH, function() return ns end, cast, frames, eq, truthy, near)
 dofile("tests/cast_regressions.lua")(test, setup, M, function() return ns end, eq, truthy, near)

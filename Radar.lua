@@ -247,6 +247,7 @@ function R.Update()
         northMark:ClearAllPoints()
         northMark:SetPoint("TOP", canvas, "TOP", 0, -3)
     end
+    northMark:SetShown(not ns.Instance.state.relative)
     warning:SetShown(pn == nil)
     arrow:SetShown(pn ~= nil)
 
@@ -288,7 +289,7 @@ function R.Update()
 
     -- group members (open world only; UnitPosition does not work for units outside the group)
     local np = 0
-    if db.group and pn and IsInGroup and IsInGroup() and not (IsInInstance and IsInInstance()) then
+    if db.group and pn and IsInGroup and IsInGroup() and not ns.Instance.Kind() then
         local prefix, total = "party", 4
         if IsInRaid and IsInRaid() then prefix, total = "raid", 40 end
         for i = 1, total do

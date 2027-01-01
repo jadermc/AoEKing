@@ -206,4 +206,100 @@ return function(test, setup, M, current, eq, truthy, near)
             eq(M.superPin, false)
         end)
     end
+
+    local function native(label, fn)
+        test("nav: native diamond "..label,function()
+            local saved, enums = SuperTrackedFrame, Enum
+            local ok, err = pcall(function()
+                setup()
+                local nav = current().Nav
+                M.navOn = true
+                local visual = {
+                    navFrame = M.navFrame, calls = 0,
+                    ForceTransparentUntil = function(self,t) self.calls = self.calls+1 self.transparentUntil=t end,
+                }
+                Enum = {SuperTrackingType={UserWaypoint=1, Quest=0, Corpse=2}}
+                SuperTrackedFrame = visual
+                C_SuperTrack.GetHighestPrioritySuperTrackingType = function() return 1 end
+                M.navFrame._cx,M.navFrame._cy = 1083,714
+                fn(nav,visual)
+                truthy(M.navFrame:IsShown())
+                eq(M.navFrame:GetAlpha(),1)
+                eq(#current().log,0)
+            end)
+            SuperTrackedFrame, Enum = saved, enums
+            if not ok then error(err,0) end
+        end)
+    end
+
+    for _, setting in ipairs({"1","0","absent"}) do
+        native("fades only while measuring the owned point with navigation "..setting,function(nav,visual)
+            if setting=="absent" then M.cvars.showInGameNavigation=nil
+            else M.cvars.showInGameNavigation=setting end
+            local before=M.cvars.showInGameNavigation
+            truthy(nav.PlaceAt(0,0,12,0,1))
+            for i=1,75 do
+                local x,y = nav.Measure(1)
+                eq(x,1083) eq(y,714)
+                truthy(visual.transparentUntil>M.time and visual.transparentUntil<=M.time+0.151)
+                M.Advance(1/60)
+            end
+            truthy(visual.calls>1 and visual.calls<25)
+            local count=visual.calls
+            nav.Release("done")
+            M.Advance(0.16)
+            eq(nav.Measure(1),nil)
+            truthy(visual.transparentUntil<M.time)
+            eq(visual.calls,count) eq(M.cvars.showInGameNavigation,before)
+            eq(M.userPin,nil)
+        end)
+    end
+    for _,case in ipairs({"quest","corpse","secret","wrong frame","protected","forbidden","user replacement",
+            "unconfirmed","other fade","missing function","tracking unknown","blocked visual","frame itself"}) do
+        native("leaves other visuals alone during "..case,function(nav,visual)
+            truthy(nav.PlaceAt(0,0,12,0,1))
+            if case=="quest" then C_SuperTrack.GetHighestPrioritySuperTrackingType=function() return 0 end
+            elseif case=="corpse" then C_SuperTrack.GetHighestPrioritySuperTrackingType=function() return 2 end
+            elseif case=="secret" then C_SuperTrack.GetHighestPrioritySuperTrackingType=function() return M.Secret() end
+            elseif case=="wrong frame" then visual.navFrame={}
+            elseif case=="protected" then visual.IsProtected=function() return true end
+            elseif case=="forbidden" then visual.IsForbidden=function() return true end
+            elseif case=="user replacement" then M.userPin=UiMapPoint.CreateFromCoordinates(1415,0.12,0.12)
+            elseif case=="unconfirmed" then AoEKingDB.ownPin.confirmed=false
+            elseif case=="other fade" then visual.transparentUntil=M.time+2
+            elseif case=="missing function" then visual.ForceTransparentUntil=nil
+            elseif case=="tracking unknown" then C_SuperTrack.IsSuperTrackingUserWaypoint=nil
+            elseif case=="blocked visual" then visual.ForceTransparentUntil=function() error("unavailable") end
+            elseif case=="frame itself" then
+                SuperTrackedFrame=M.navFrame
+                SuperTrackedFrame.navFrame=M.navFrame
+                SuperTrackedFrame.ForceTransparentUntil=function() visual.calls=visual.calls+1 end
+            end
+            local x=nav.Measure(1)
+            if case~="user replacement" then eq(x,1083) end
+            eq(visual.calls,0)
+        end)
+    end
+    for _,defer in ipairs({false,true}) do
+        native("survives a loading screen with deferred restore "..tostring(defer),function(nav,visual)
+            local user=UiMapPoint.CreateFromCoordinates(1415,0.43,0.58)
+            M.userPin,M.superPin=user,true
+            truthy(nav.PlaceAt(0,0,9,0,1))
+            nav.Measure(1)
+            M.worldMapShown=defer
+            M.FireEvent("PLAYER_LEAVING_WORLD")
+            truthy(not nav.Available())
+            local before=M.navSetCount
+            M.worldMapShown=false
+            truthy(not nav.PlaceAt(0,0,15,0,1))
+            eq(M.navSetCount,before)
+            M.instance,M.instanceType=true,"party"
+            M.FireEvent("PLAYER_ENTERING_WORLD")
+            truthy(nav.Available()) eq(AoEKingDB.ownPin,nil)
+            eq(M.userPin.position.x,user.position.x) eq(M.userPin.position.y,user.position.y)
+            truthy(M.superPin)
+            M.Advance(0.17)
+            truthy(visual.transparentUntil<M.time)
+        end)
+    end
 end

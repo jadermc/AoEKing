@@ -25,13 +25,14 @@ local state = {
 }
 N.state = state
 
+local drop -- lets go of the marker (see N.Watch)
 local function isSecret(v) return ns.Tracker.IsSecret(v) end
 local function finite(v)
     return not isSecret(v) and type(v) == "number" and v > -math.huge and v < math.huge
 end
 
 function N.Available()
-    return C_Navigation and C_Navigation.GetFrame and C_Map and C_Map.SetUserWaypoint and C_Map.ClearUserWaypoint
+    return not state.leaving and C_Navigation and C_Navigation.GetFrame and C_Map and C_Map.SetUserWaypoint and C_Map.ClearUserWaypoint
         and C_Map.HasUserWaypoint and C_Map.GetUserWaypoint and C_Map.GetBestMapForUnit
         and C_Map.GetPlayerMapPosition and C_Map.GetMapWorldSize and UiMapPoint
         and UiMapPoint.CreateFromCoordinates and C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint and true or false
@@ -152,6 +153,7 @@ end
 
 -- Puts our waypoint at (pn + dn, pw + dw): north/west yards from the player's position (pn, pw).
 local function placeAt(pn, pw, dn, dw, map)
+    if state.leaving then return false, "leaving" end
     if blocked() then return false, blocked() end
     if state.pending then return false, "releasing" end
     if not state.ours and ns.db and ns.db.ground and ns.db.ground.navAnchor == "free" and userBusy() then
@@ -167,12 +169,20 @@ local function placeAt(pn, pw, dn, dw, map)
     end
     if state.removed and pin then state.removed, state.yielded = nil, true end
     if state.yielded or state.removed == true then return false, "userWaypoint" end
-    local uiMap = C_Map.GetBestMapForUnit("player")
-    if not finite(uiMap) then return false, "noMap" end
-    local pos = C_Map.GetPlayerMapPosition(uiMap, "player")
-    if isSecret(pos) or not pos or not finite(pos.x) or not finite(pos.y) then return false, "noMapPos" end
-    local mw, mh = C_Map.GetMapWorldSize(uiMap)
-    if not finite(mw) or mw <= 0 or not finite(mh) or mh <= 0 then return false, "noMapSize" end
+    local uiMap, pos, mw, mh
+    if map and map < 0 then
+        local i = ns.Instance.state
+        if i.map ~= map or not ns.Instance.CanNavigate() then return false, "refused" end
+        pos = i.coords
+        uiMap, mw, mh = pos.ui, pos.width, pos.height
+    else
+        uiMap = C_Map.GetBestMapForUnit("player")
+        if not finite(uiMap) then return false, "noMap" end
+        pos = C_Map.GetPlayerMapPosition(uiMap, "player")
+        if isSecret(pos) or not pos or not finite(pos.x) or not finite(pos.y) then return false, "noMapPos" end
+        mw, mh = C_Map.GetMapWorldSize(uiMap)
+        if not finite(mw) or mw <= 0 or not finite(mh) or mh <= 0 then return false, "noMapSize" end
+    end
     -- the player's map position is now; (pn, pw) may be a few frames old: correct by the difference
     local cn, cw = ns.Tracker.PlayerPosition()
     if cn then dn, dw = dn + (pn - cn), dw + (pw - cw) end
@@ -199,6 +209,7 @@ local function placeAt(pn, pw, dn, dw, map)
         local tracking = C_SuperTrack.IsSuperTrackingUserWaypoint and C_SuperTrack.IsSuperTrackingUserWaypoint()
         if isSecret(set) or isSecret(tracking) then return false end
         if not tracking then
+            if map and map < 0 and (tracking ~= false or N.QuestBusy()) then return false end
             if not keepQuest(state.saved) then return false end
             local followed = C_SuperTrack.SetSuperTrackedUserWaypoint(true)
             if isSecret(followed) or followed == false then return false end
@@ -311,7 +322,19 @@ end
 function N.Release(why)
     if not state.saved or state.pending then return end
     state.pending = why or "released"
+    drop()
     N.Retry()
+end
+
+-- Release before the map APIs disappear. A late drawing pass during the
+-- loading screen must not recreate our pin. Retry the normal restore on entry.
+function N.LeaveWorld()
+    state.leaving = true
+    N.Release("leaving")
+end
+
+function N.EnterWorld()
+    state.leaving, state.tries = nil, -1e9
 end
 
 -- A logout with the map open can leave our last waypoint in the game.
@@ -322,8 +345,173 @@ function N.CleanupOld()
     N.Release("login")
 end
 
+-- Forever can rebuild the visible diamond on a zone transition even when
+-- showInGameNavigation is unavailable. The projected point is a DIFFERENT
+-- frame. Only ask the game's own artwork to fade for a short interval.
+-- Never change target-state alpha tables or hide/replace a navigation frame.
+local function fadePin(f)
+    local visual = SuperTrackedFrame
+    if not visual or visual == f or visual.navFrame ~= f or type(visual.ForceTransparentUntil) ~= "function"
+        or visual.IsForbidden and visual:IsForbidden() or visual.IsProtected and visual:IsProtected()
+        or state.pending or state.leaving or not C_SuperTrack.IsSuperTrackingUserWaypoint
+        or not AoEKingDB.ownPin or not AoEKingDB.ownPin.confirmed then return end
+    if C_SuperTrack.GetHighestPrioritySuperTrackingType then
+        local kind = C_SuperTrack.GetHighestPrioritySuperTrackingType()
+        if isSecret(kind) or not Enum or not Enum.SuperTrackingType or kind == nil
+            or kind ~= Enum.SuperTrackingType.UserWaypoint then return end
+    elseif N.QuestBusy() then return end
+    local now, untilTime = GetTime(), visual.transparentUntil
+    if isSecret(untilTime) or untilTime ~= nil and (not finite(untilTime) or untilTime > now+0.08) then return end
+    visual:ForceTransparentUntil(now+0.15)
+    state.fade = true
+end
+
+-- ---------------------------------------------------------------------------------------------------
+-- The marker of the picture that is being made
+-- ---------------------------------------------------------------------------------------------------
+-- Addons run first; then the game turns the camera, moves its marker and draws. What N.Measure reads is the
+-- picture before, and while the camera turned the rest had to be guessed. But the game's own diamond is an
+-- ordinary frame anchored to the marker, and in every picture it is exactly on its spot (1.1.2, measured in a
+-- video: 1 px off, where the reading before was 7 to 11 px behind). So a frame that reaches from the corner of
+-- the screen to the marker changes its size after the addons and before the picture, and the game says so.
+-- That is one public function seen at another moment: the marker may be read anyway. Nameplates stay untouched.
+-- * The corner steps one unit to and fro: the word also comes when the marker stands still. The picture in which
+--   the camera stops needs it most.
+-- * Nobody is told before the word agreed PROVEN times with what the next frame read of a moving marker. One
+--   disagreement starts the count again.
+local PROVEN, SAME, RIM, WORDS, STALE = 3, 0.05, 24, 4, 0.05
+local watch = { good = 0, need = PROVEN, heard = 0, agreed = 0, wrong = 0, missed = 0, twice = 0, step = 0 }
+N.watch = watch
+
+-- Where the marker is, or nil when the word says nothing about it.
+local function spot(x, y)
+    if not finite(x) or not finite(y) then return nil end
+    if C_Navigation.HasValidScreenPosition then
+        local valid = C_Navigation.HasValidScreenPosition()
+        if isSecret(valid) or not valid then return nil end
+    end
+    if C_Navigation.WasClampedToScreen then
+        local clamped = C_Navigation.WasClampedToScreen()
+        if isSecret(clamped) or clamped then return nil end
+    end
+    x, y = x + watch.left - watch.step, y + watch.bottom
+    if x < RIM or y < RIM or x > UIParent:GetWidth() - RIM or y > UIParent:GetHeight() - RIM then return nil end
+    return x, y
+end
+
+local function listen(x, y)
+    x, y = spot(x, y)
+    if not (x or watch.x) then return end
+    watch.x, watch.y = x, y -- (a second word without a place takes the first one back)
+    if watch.good >= PROVEN then watch.call(x, y) end
+end
+
+local function fault(err)
+    watch.error = isSecret(err) and "secret" or tostring(err)
+    watch.good, watch.armed = 0, false
+end
+
+drop = function()
+    watch.on, watch.armed = nil, false
+    if watch.frame then pcall(watch.frame.ClearAllPoints, watch.frame) end
+end
+
+local function hang(f)
+    local s = watch.frame
+    watch.on = nil
+    s:ClearAllPoints()
+    s:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", -watch.step, 0)
+    s:SetPoint("TOPRIGHT", f, "CENTER", 0, 0)
+    watch.on = f
+end
+
+local function arm(call)
+    local now = GetTime()
+    if watch.pause and now < watch.pause then return end
+    local s = watch.frame
+    if not s then
+        s = CreateFrame("Frame", nil, UIParent)
+        s:SetFrameStrata("BACKGROUND")
+        if s.EnableMouse then s:EnableMouse(false) end
+        s:SetScript("OnSizeChanged", function(_, x, y)
+            if not watch.armed then return end
+            watch.words = watch.words + 1
+            -- (too late: that is the word of another picture, in which the addon drew nothing)
+            if watch.words > WORDS or GetTime() - watch.t > STALE then watch.armed = false return end
+            local ok, err = pcall(listen, x, y)
+            if not ok then fault(err) end
+        end)
+        -- the game can make a new marker: its own diamond lets go and takes hold again in the same way
+        s:SetScript("OnEvent", function(_, event)
+            if event == "NAVIGATION_FRAME_DESTROYED" then
+                watch.on = nil
+                pcall(s.ClearAllPoints, s)
+            elseif state.ours then
+                pcall(function()
+                    local f = C_Navigation.GetFrame()
+                    if not isSecret(f) and f then hang(f) end
+                end)
+            end
+        end)
+        pcall(s.RegisterEvent, s, "NAVIGATION_FRAME_CREATED")
+        pcall(s.RegisterEvent, s, "NAVIGATION_FRAME_DESTROYED")
+        watch.frame = s
+    end
+    local f = C_Navigation.GetFrame()
+    if isSecret(f) then return end
+    watch.step = 1 - watch.step
+    if not f then
+        watch.on = nil
+    elseif f ~= watch.on then
+        hang(f)
+    else
+        s:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", -watch.step, 0)
+    end
+    local left, bottom = UIParent:GetLeft(), UIParent:GetBottom()
+    watch.left, watch.bottom = finite(left) and left or 0, finite(bottom) and bottom or 0
+    watch.call, watch.t, watch.words, watch.wait, watch.armed = call, now, 0, true, true
+end
+
+-- call(x, y) hears where the marker is in the picture of this frame (UIParent units), before it is drawn.
+-- Without call: nobody listens (the start of every frame).
+function N.Watch(call)
+    watch.armed = false
+    if not call then return end
+    watch.x, watch.y, watch.wait = nil, nil, nil
+    if not state.ours then return end
+    local ok, err = pcall(arm, call)
+    if not ok then
+        -- refused: the circles stay with the guess, and it is not asked for every frame
+        drop()
+        fault(err)
+        watch.pause = GetTime() + 10
+    end
+end
+
+-- What was heard in the last picture has to be what this frame reads.
+local function confirm(x, y)
+    local hx, hy, ox, oy = watch.x, watch.y, state.lastX, state.lastY
+    watch.x, watch.y, watch.lastX, watch.lastY = nil, nil, hx, hy
+    if GetTime() - watch.t > 0.25 then return end
+    local moved = ox and (math.abs(x - ox) > 0.5 or math.abs(y - oy) > 0.5)
+    if hx then
+        watch.heard = watch.heard + 1
+        if watch.words > 1 then watch.twice = watch.twice + 1 end
+        if math.abs(x - hx) > SAME or math.abs(y - hy) > SAME then
+            watch.good, watch.wrong = 0, watch.wrong + 1
+        elseif moved then
+            watch.good, watch.agreed = math.min(watch.good + 1, PROVEN), watch.agreed + 1
+        end
+    elseif moved then
+        watch.missed = watch.missed + 1
+        watch.on = nil -- it takes hold again
+    end
+end
+
 -- Screen position (UIParent units) of our waypoint, or nil and why not.
 local function measure(uiScale)
+    local waited = watch.wait
+    watch.wait, watch.lastX, watch.lastY = nil, nil, nil
     if not state.ours then return nil, "notPlaced" end
     local pin, unknown = currentPin()
     if unknown then return nil, "refused" end
@@ -331,14 +519,16 @@ local function measure(uiScale)
         lostPin(pin)
         return nil, "userWaypoint"
     end
+    local tracking
     if C_SuperTrack.IsSuperTrackingUserWaypoint then
-        local tracking = C_SuperTrack.IsSuperTrackingUserWaypoint()
+        tracking = C_SuperTrack.IsSuperTrackingUserWaypoint()
         if isSecret(tracking) then return nil, "refused" end
         if not tracking then return nil, "untracked" end
     end
     local f = C_Navigation.GetFrame()
     if isSecret(f) then return nil, "refused" end
     if not f then return nil, "noFrame" end
+    if tracking == true and SuperTrackedFrame then pcall(fadePin, f) end
     if C_Navigation.HasValidScreenPosition then
         local valid = C_Navigation.HasValidScreenPosition()
         if isSecret(valid) then return nil, "refused" end
@@ -356,6 +546,7 @@ local function measure(uiScale)
     if not ok2 or not finite(sc) or sc <= 0 or not finite(uiScale) or uiScale <= 0 then return nil, "scale" end
     local k = sc / uiScale
     x, y = x * k, y * k
+    if waited then confirm(x, y) end
     -- After a move the navigation frame can still describe the previous
     -- point. Allow one extra frame only. Repeats on a fixed pin are valid.
     local stale = state.changed and x == state.lastX and y == state.lastY

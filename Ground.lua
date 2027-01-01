@@ -8,7 +8,7 @@
 --    works out the camera yaw and tilt and projects the ground circle in perspective.
 --    Thin line segments follow the projected circumference. Nameplates can carry a hollow ring.
 --  * It is UI drawing over the world: it lives on YOUR screen; every group member has their own.
---  * Game limits: in dungeons and raids your position and friendly nameplates are protected.
+--  * In party/raid instances only local, personal effects are eligible (Instance.lua).
 --  * On Forever the game refuses to MEASURE nameplates ("Can't measure restricted regions" from
 --    GetCenter). So each area lives in a box that is a CHILD of the totem's nameplate: the game moves
 --    it with the totem, no measuring needed. Only the shape comes from the camera model. When a plate
@@ -219,6 +219,7 @@ end
 -- The owner check alone is not trusted: on Forever it may answer false/nil for totems, and in
 -- cities other Shamans drop totems with the same name.
 function G.Identify(unit)
+    if ns.Instance.Kind() then return end
     plates[unit] = nil
     if not UnitExists(unit) then return end
     local name = UnitName(unit)
@@ -283,6 +284,7 @@ end
 -- A totem of mine was registered (cast): plates that appeared just before the cast event count.
 function G.OnTotemRegistered(element)
     G._consecErrors, G._paused = 0, false
+    if ns.Instance.Kind() then return end
     local reg = ns.Tracker.active[element]
     if reg and reg.guid then bound[reg.guid] = nil; reg.guid = nil end
     for u in pairs(seenAt) do
@@ -319,6 +321,11 @@ function G.RescanAll()
         local reg = ns.Tracker.active[bound[g]]
         if not (reg and reg.guid == g) then bound[g] = nil end
     end
+    if ns.Instance.Kind() then
+        for u in pairs(seenAt) do seenAt[u] = nil end
+        for u in pairs(refused) do refused[u] = nil end
+        return
+    end
     if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
     for _, p in ipairs(C_NamePlate.GetNamePlates() or {}) do
         local u = p.namePlateUnitToken or (p.UnitFrame and p.UnitFrame.unit)
@@ -327,6 +334,7 @@ function G.RescanAll()
 end
 
 function G.OnPlateAdded(unit)
+    if ns.Instance.Kind() then return end
     seenAt[unit] = GetTime()
     G.Identify(unit)
 end
@@ -389,9 +397,9 @@ end
 function G.HasCircles()
     local c = ns.db and ns.db.ground
     if not (c and c.enabled) then return false end
-    if c.others or c.enemies then return true end
+    if (c.others or c.enemies) and not ns.Instance.Kind() then return true end
     local ok, _, class = pcall(UnitClass, "player")
-    if not ok or class == nil or ns.Tracker.IsSecret(class) then return true end
+    if not ok or ns.Tracker.IsSecret(class) or class == nil then return true end
     if class == "SHAMAN" or ns.db.areas.thrown or (class == "PALADIN" and ns.db.helps.auraRing) then return true end
     for _, area in ipairs(ns.AREAS_OF[class] or {}) do if ns.Tracker.Shown(area) then return true end end
     return false
@@ -399,7 +407,7 @@ end
 
 function G.WantsPlates()
     local c = ns.db.ground
-    if not (c.enabled and c.autoPlates) then return false end
+    if not (c.enabled and c.autoPlates) or ns.Instance.Kind() then return false end
     -- a class whose areas are not totems has no nameplate to follow: its settings stay as the player left them
     if ns.Tracker.OwnAreas() and not (c.others or c.enemies) then return false end
     return G.HasCircles()
@@ -463,7 +471,7 @@ G.MAX_LINES = 384 -- per-area ceiling, including reserve for completing the rema
 G.OUTLINE_PX = 1.5
 
 -- 0.4.16: no snapping to the screen's pixel grid. By default the game rounds every piece to whole pixels, so a
--- thin line whose true place moves by 0.3 px jumps a full pixel, and back: the shimmer
+-- thin line whose true place moves by 0.3 px jumps a full pixel, and back: the shimmer ("as linhas oscilando")
 -- in the player's 19:52 video, where the camera was still and the arcs moved only 0.5-1 px.
 local function smooth(obj)
     if obj.SetSnapToPixelGrid then pcall(obj.SetSnapToPixelGrid, obj, false) end
@@ -572,7 +580,11 @@ local function hideDrawing(d)
     d.hidden = true
 end
 
+-- what this picture shows, kept for a second drawing with its true camera (G.Late)
+local again = { n = 0, used = {} }
+
 local function hideAll()
+    again.n, again.base = 0, nil
     for _, d in pairs(drawings) do hideDrawing(d) end
 end
 G._hideAll = function() hideAll() end
@@ -628,29 +640,35 @@ function G.Apply()
     -- the fight calls this again.
     G.SetPlateCVars(G.WantsPlates())
     -- nothing updates the layer while it is hidden: the totems' name and bar must come back now
-    if not c.enabled then hideAll() ns.Aim.Reset() end
+    if not c.enabled then hideAll() ns.Aim.Reset() ns.InstanceGuide.Cancel() ns.InstanceView.Reset() end
     -- ground areas off: the player's own pin / tracked quest / marker setting come back
     if not c.enabled and ns.Nav then ns.Nav.Release("groundOff") end
 end
 
 G.FOV_FACTOR = 0.6
-local function fov()
-    local v = GetCVar and tonumber(GetCVar("cameraFov") or "")
-    return (v and v > 20 and v < 150) and v or 90
+-- The outdoor solver can recover from a missing zoom/FOV reading. A local
+-- reference has no such independent check, so keep those cases distinct.
+local function cameraValue(fn, ...)
+    if not fn then return end
+    local ok, v = pcall(fn, ...)
+    if ok and not isSecret(v) then return tonumber(v) end
 end
 
--- Base camera (yaw/pitch set later).
 function G.BaseCamera()
     local c = ns.db.ground
-    local zoom = GetCameraZoom and GetCameraZoom() or 15
-    if zoom == nil or isSecret(zoom) then zoom = 15 end
+    local zoom, fov = cameraValue(GetCameraZoom), cameraValue(GetCVar, "cameraFov")
+    local zoomRead = zoom and zoom >= 0 and zoom <= 100 or false
+    local fovRead = fov and fov > 20 and fov < 150 or false
+    if not zoomRead then zoom = 15 end
+    if not fovRead then fov = 90 end
     local width, height = UIParent:GetWidth(), UIParent:GetHeight()
     -- Forever: the vertical field of view is 0.6 x cameraFov (fitted by another Forever addon on the
     -- navigation marker; with 90 that is 54 deg). Using 90 deg made every area about 2x too small.
-    local f = (height / 2) / tan(rad(fov() * G.FOV_FACTOR) / 2)
+    local f = (height / 2) / tan(rad(fov * G.FOV_FACTOR) / 2)
     -- the camera aims above the feet: measured 2.25 yd for a Tauren, learned per character (Track.lua)
     local target = ns.Track and ns.Track.AimHeight() or c.cameraHeight
-    return { zoom = math.max(zoom, 0.5), target = target, f = f, cx = width / 2, cy = height / 2 }
+    return { zoom = math.max(zoom, 0.5), target = target, f = f, cx = width / 2, cy = height / 2,
+        zoomRead = zoomRead, fovRead = fovRead }
 end
 
 -- ===== Live camera (Forever: no API gives the camera angle) =====
@@ -749,11 +767,18 @@ function G.Calibrate(base, pts)
     return false, "rejected"
 end
 
+-- When a mouse query becomes restricted, discard a held calibration. A live
+-- camera measurement can still work without relying on the button state.
+function G.CameraButton(fn, ...)
+    if type(fn) ~= "function" then return false end
+    local ok, value = pcall(fn, ...)
+    return not ok or isSecret(value) or value == true
+end
+
 -- The camera was moved with the mouse (left drag orbits the camera alone; right drag changes
 -- the tilt): the last calibration no longer holds once the nameplates are gone.
 local function cameraDragged()
-    if not IsMouseButtonDown then return false end
-    return IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")
+    return G.CameraButton(IsMouseButtonDown,"LeftButton") or G.CameraButton(IsMouseButtonDown,"RightButton")
 end
 
 -- Without any nameplate of mine: may the last calibration still be used?
@@ -1387,22 +1412,38 @@ local CAM_HOLDS = {
 local CAM_TAPS = { "CameraZoomIn", "CameraZoomOut", "SetView", "ResetView", "FlipCameraYaw", "MouselookStart", "MouselookStop" }
 function G.HookCameraInput()
     if G.CamInput.hooked or type(hooksecurefunc) ~= "function" then return end
-    local I = G.CamInput
+    local I, zoomHooks = G.CamInput, 0
     local function touch() I.lastT, I.count = GetTime(), I.count + 1 end
     for _, h in ipairs(CAM_HOLDS) do
         local key = h[3]
         local left = key == "left" and 1 or 0
         if type(_G[h[1]]) == "function" then
-            pcall(hooksecurefunc, h[1], function() I.holds[key], I.left = GetTime(), I.left + left touch() end)
+            local ok = pcall(hooksecurefunc, h[1], function()
+                I.holds[key], I.left = GetTime(), I.left + left
+                touch()
+                if key == "viewLeft" or key == "viewRight" or key == "viewUp" or key == "viewDown" then
+                    ns.Instance.Rotate()
+                elseif key == "viewIn" or key == "viewOut" then
+                    ns.Instance.ZoomChanged()
+                end
+            end)
+            if ok and (key == "viewIn" or key == "viewOut") then zoomHooks = zoomHooks + 1 end
         end
         if type(_G[h[2]]) == "function" then
             pcall(hooksecurefunc, h[2], function() I.holds[key], I.left = nil, I.left + left touch() end)
         end
     end
     for _, name in ipairs(CAM_TAPS) do
-        if type(_G[name]) == "function" then pcall(hooksecurefunc, name, touch) end
+        if type(_G[name]) == "function" then
+            local turns = name ~= "CameraZoomIn" and name ~= "CameraZoomOut"
+            local ok = pcall(hooksecurefunc, name, function()
+                touch()
+                if turns then ns.Instance.Rotate() else ns.Instance.ZoomChanged() end
+            end)
+            if ok and not turns then zoomHooks = zoomHooks + 1 end
+        end
     end
-    I.hooked = true
+    I.hooked, I.watchZoom = true, zoomHooks == 4
 end
 -- the camera may be changing because of you: a button or view key held, mouselook, or one just used
 -- 0.4.28: a hold whose "Stop" never comes no longer counts forever (the player's mouse wheel runs
@@ -1411,15 +1452,14 @@ end
 local BUTTON = { left = "LeftButton", right = "RightButton" }
 function G.CameraInputActive()
     local I = G.CamInput
-    if IsMouselooking and IsMouselooking() then return true end
+    if G.CameraButton(IsMouselooking) then return true end
     local now = GetTime()
     for key, t in pairs(I.holds) do
         local b = BUTTON[key]
         local down
         if b and IsMouseButtonDown then
-            local ok, v = pcall(IsMouseButtonDown, b)
-            down = ok and v
-            if ok and not v then I.holds[key] = nil end
+            down = G.CameraButton(IsMouseButtonDown,b)
+            if not down then I.holds[key] = nil end
         else
             down = type(t) == "number" and now - t < 1.0
         end
@@ -1581,10 +1621,48 @@ local function record(...)
     ns.Safe("recorder", error, err, 0)
 end
 
+-- The guess for this picture is drawn. Then the game tells where its marker is in it (ns.Nav.Watch), and when that
+-- shows another camera than the guess everything is drawn once more, still before the picture appears.
+local function keep(id, base, a, used)
+    drawArea(id, base, a, 0, 0, used)
+    local k = again.n + 1
+    local e = again[k] or {}
+    again.n, again[k], e.id, e.a = k, e, id, a
+end
+
+local function redraw()
+    local base, x, y = again.base, again.x, again.y
+    if not base or G._mode ~= "nav" then return end
+    local trk = ns.Camera.Late(x and x - base.cx, y and y - base.cy)
+    if not trk then return end
+    cam.yawOffset = (cam.yawOffset + trk.yaw - cam.yaw + math.pi) % (2 * math.pi) - math.pi
+    cam.yaw, cam.pitch, cam.zoom = trk.yaw, trk.pitch, trk.dist
+    base.yaw, base.pitch, base.zoom, base.target = trk.yaw, trk.pitch, trk.dist, trk.ht
+    if again.aim then ns.Aim.Camera(base, again.map) end
+    for k = 1, again.n do
+        local e = again[k]
+        drawArea(e.id, base, e.a, 0, 0, again.used)
+    end
+end
+
+-- An error here costs the second drawing, never the circles: the guess is on the screen already.
+function G.Late(x, y)
+    if G._lateOff then return end
+    again.x, again.y = x, y
+    if not ns.Safe("late", redraw) then G._lateOff = true end
+end
+
 local update
 function G.Update()
+    again.n, again.base = 0, nil
+    if ns.Nav then ns.Nav.Watch(nil) end
     local ok, err = pcall(update)
+    if ok and (ns.Instance.state.kind or ns.InstanceGuide.mode) then
+        ns.Instance.Note(G._mode)
+        ns.InstanceGuide.Update(G._mode)
+    end
     if not ok then
+        ns.InstanceGuide.Cancel()
         hideAll() -- never leave areas frozen on the screen
         error(err, 0)
     end
@@ -1595,32 +1673,45 @@ update = function()
     local c, T = ns.db.ground, ns.Tracker
     T.Expire()
     if ns.Recorder then ns.Recorder.CheckTime() end
-    local instance = IsInInstance and IsInInstance()
-    if not instance then ns.Aim.Poll() end
+    local instance = ns.Instance.Kind()
+    if instance ~= "blocked" then ns.Aim.Poll() end
     local pn, pw, map = T.PlayerPosition()
+    -- A personal aura is centered on the player by definition. It needs
+    -- camera geometry, never a remembered position or an invented map.
+    local selfOnly
+    if not pn and (instance == "party" or instance == "raid") and ns.db.helps.auraRing then
+        local own = ns.Reach.Rings(nil, nil, false)
+        if own and own[1].you then
+            selfOnly = own
+            pn, pw, map = 0, 0, false
+        end
+    end
     if not pn then
         hideAll()
-        G._mode, cam.ok = "noPosition", false
-        if ns.Track and ns.Track.state.placed then ns.Track.Reset() ns.Camera.Reset() end
+        G._mode, cam.ok, G._lastBase, G._lastCalibrated = "noPosition", false, nil, false
+        if ns.Track and (ns.Track.state.placed or ns.Camera.state.map) then ns.Track.Reset() ns.Camera.Reset() end
         -- no position (instances): the marker is no use, and its pin must not stay on the map (0.4.31)
         if ns.Nav and (ns.Nav.state.ours or ns.Nav.state.saved) then ns.Nav.Release("noPosition") end
-        if IsInInstance and IsInInstance() and not G._notifiedNoPos and G.HasCircles() then
+        if instance and not G._notifiedNoPos and G.HasCircles()
+            and (not ns.Instance.state.moving or next(T.active) or ns.Aim.Wants()) then
             G._notifiedNoPos = true
-            ns.Notify(ns.L.NO_POSITION_SHORT)
+            local hint = ns.Instance.RestHint() and (" "..ns.L.STOP_HINT) or ""
+            ns.Notify(ns.L.NO_POSITION_SHORT..hint)
         end
         return
     end
-    G._notifiedNoPos = false
+    if not instance then G._notifiedNoPos, G._notifiedAlign, G._notifiedLocal = false, false, false end
     local base = G.BaseCamera()
+    local zoomSetting = base.zoom
     local uiScale = UIParent:GetEffectiveScale()
     local height = UIParent:GetHeight()
-    if cameraDragged() then cam.draggedAt = GetTime() end
+    if not instance and cameraDragged() then cam.draggedAt = GetTime() end
 
     -- 1) nameplates on screen. Measured ones calibrate the camera; refused ones (Forever) carry
     --    the area as its parent (attached mode).
     local onScreen, otherPlates, candidates, pts = {}, {}, {}, {}
     for unit, info in pairs(plates) do
-        local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
+        local plate = not instance and C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
         if plate and plate:IsShown() then
             local px, py = measure(plate, unit, uiScale)
             local measured = px ~= nil
@@ -1707,8 +1798,8 @@ update = function()
         end
     end
     -- a spell on the cursor, or an edge around you or around a totem: the camera is needed for them too
-    if not instance and ns.Aim.Wants() then wantNav = true end
-    local rings = not instance and ns.Reach and ns.Reach.Rings(pn, pw, map)
+    if ns.Aim.Wants() then wantNav = true end
+    local rings = selfOnly or (ns.Reach and ns.Reach.Rings(pn, pw, map))
     if rings then wantNav = true end
     if ns.Track then ns.Track.areas = areaPts end
     if ns.Dev and ns.Dev.Pos then ns.Dev.Pos(pn, pw) end
@@ -1721,12 +1812,17 @@ update = function()
         if G._solver then ns.Track.Reset() ns.Camera.Reset() end
         G._solver = solver
     end
-    if solver == "camera" then
+    if instance and (not wantNav or c.navAnchor == "off" or not ns.Instance.CanNavigate()) then
+        ns.Track.micro = nil
+        if ns.Nav.state.ours or ns.Nav.state.saved then ns.Nav.Release("instance") end
+        if ns.Camera.state.map then ns.Camera.Reset() end
+    elseif solver == "camera" or instance then
         -- The pin stays a few yards ahead of you in the view and gives the camera (Camera.lua).
         ns.Track.micro = nil
         trk = ns.Camera.Update(base, pn, pw, map, T.Facing() or 0, uiScale, wantNav, G.elapsed)
+        if instance then trk = ns.Instance.CheckMarker(trk) end
         local why = not trk and ns.Camera.state.reason
-        if why == "starting" and #pts == 0 then
+        if why == "starting" and #pts == 0 and not instance then
             -- The first frames after a totem: a guess now would jump as soon as the camera is known.
             hideAll()
             G._mode, G._track, G._pin = "starting", nil, nil
@@ -1799,11 +1895,28 @@ update = function()
         calibrated, how = G.Calibrate(base, pts)
         G._mode = calibrated and how or ("plate-" .. tostring(how))
     elseif instance then
-        -- In a dungeon only an actual camera measurement can support a circle.
-        hideAll()
-        G._mode, cam.ok = "noAnchor", false
-        if ns.Recorder then record(base, onScreen, otherPlates, pn, pw) end
-        return
+        if wantNav or next(T.active) then ns.Instance.ReadView(base,uiScale) end
+        local held = wantNav and ns.Instance.Camera(base)
+        cam.ok = false -- local projection must never become an outdoor camera
+        if not held then
+            hideAll()
+            G._mode, G._lastBase, G._lastCalibrated = "noAnchor", nil, false
+            local state = ns.Instance.state
+            if wantNav and not G._notifiedAlign and not state.turning and not state.looking and not state.dragging
+                and (not G._lastAlignHint or GetTime()-G._lastAlignHint >= 20)
+                and not (ns.Nav.state.ours and ns.Camera.state.reason == "starting") then
+                G._notifiedAlign, G._lastAlignHint = true, GetTime()
+                local hand = ns.Aim.hand
+                ns.Notify(hand and hand.on and hand.id and ns.L.ALIGN_EDGE or ns.L.ALIGN_HINT)
+            end
+            if ns.Recorder then record(base, onScreen, otherPlates, pn, pw) end
+            return
+        end
+        G._mode = "instance"
+        if not G._notifiedLocal then
+            G._notifiedLocal = true
+            ns.Notify(ns.L.INSTANCE_LOCAL)
+        end
     elseif G.HoldValid() then
         base.yaw, base.pitch = (T.Facing() or 0) + (cam.yawOffset or 0), cam.pitch
         if cam.zoom and cam.zoomSetting == base.zoom then base.zoom = cam.zoom end
@@ -1852,10 +1965,10 @@ update = function()
         return
     end
 
-    if instance and not calibrated and not pin then hideAll() return end
+    if calibrated and base.zoomRead and base.fovRead then ns.Instance.Observe(base, T.Facing(), zoomSetting) end
     -- A Shaman may aim a thrown item with a live totem in view. A measured
     -- camera is useful whether it came from navigation or from its plate.
-    if calibrated and not instance then
+    if not selfOnly and (calibrated or G._mode == "instance") then
         base.pn, base.pw = base.pn or pn, base.pw or pw
         ns.Aim.Camera(base, map)
     end
@@ -1901,7 +2014,7 @@ update = function()
         roster = nil
     end
     for e, reg in pairs(T.active) do
-        if reg.n and reg.map == map and not (instance and (reg.area or reg.test)) then
+        if not selfOnly and reg.n and reg.map == map and not (instance and (reg.test or reg.guess)) then
             local tn, tw = reg.n - youN, reg.w - youW
             local a = {
                 n = tn, w = tw, radius = reg.radius or 0, color = T.ColorOf(reg.key, e),
@@ -1937,7 +2050,7 @@ update = function()
                 -- Hanging it on the totem's nameplate (as before) put it at the plate's height guess
                 -- (2.5 yd for every totem; the real one is unknown and cannot be measured on Forever):
                 -- an offset that changed with the camera's angle and distance.
-                drawArea("e" .. e, base, a, 0, 0, used)
+                keep("e" .. e, base, a, used)
             elseif it and not it.measured then
                 local b, px, py = shapeCamera(tn, tw, plateZ)
                 if b then
@@ -1959,7 +2072,7 @@ update = function()
         for _, r in ipairs(rings) do
             local a = { n = r.you and 0 or r.n - youN, w = r.you and 0 or r.w - youW, radius = r.radius, color = r.color }
             a.dist = sqrt(a.n * a.n + a.w * a.w)
-            drawArea(r.id, base, a, 0, 0, used)
+            keep(r.id, base, a, used)
         end
     end
     -- 3) other Shamans' totems (not in raids) and enemy totems
@@ -1974,7 +2087,7 @@ update = function()
                 local tn, tw = G.Unproject(base, o.x, o.y, c.plateHeight)
                 if tn then
                     a.n, a.w, a.dist = tn, tw, sqrt(tn * tn + tw * tw)
-                    drawArea("u" .. o.u, base, a, 0, 0, used)
+                    keep("u" .. o.u, base, a, used)
                 end
             else
                 -- where it is is unknown: attached to its plate, shaped as if it stood beside you
@@ -1989,10 +2102,14 @@ update = function()
 
     for id, d in pairs(drawings) do if not used[id] then hideDrawing(d) end end
     G._lastCalibrated = calibrated
+    if G._mode == "nav" and not G._lateOff then
+        again.base, again.map, again.aim = base, map, not selfOnly
+        ns.Nav.Watch(G.Late)
+    end
     if ns.Recorder then
         if G._mode ~= G._recMode then
             G._recMode = G._mode
-            ns.Recorder.Event("mode", G._mode, ns.Nav and ns.Nav.Reason() or "-", GetCameraZoom and GetCameraZoom() or -1)
+            ns.Recorder.Event("mode", G._mode, ns.Nav and ns.Nav.Reason() or "-", cameraValue(GetCameraZoom) or -1)
         end
         record(base, onScreen, otherPlates, pn, pw)
     end

@@ -5,6 +5,30 @@ return function(test, setup, M, TRUTH, current, cast, frames, eq, truthy, near)
         for _, k in ipairs(PLATES) do eq(M.cvars[k], want, k .. " " .. note) end
     end
     local function tick() for _, f in ipairs(M.tickers) do f() end end
+    test("restore: an unavailable totem slot cannot interrupt other slots or reuse a replaced cast", function()
+        setup({playerBuild=true})
+        local T = current().Tracker
+        M.positions.player = {10,20,1}
+        cast(1,8227) cast(2,8075) cast(4,8512)
+        local read = GetTotemInfo
+        GetTotemInfo = function(i)
+            if i==1 or i==4 then error("unavailable") end
+            return read(i)
+        end
+        T.SaveForReload()
+        eq(current().db.keptTotems[4].start,M.totems[4].start)
+        T.Clear()
+        M.totems[4].start=M.totems[4].start+1
+        GetTotemInfo = function(i)
+            if i==1 then error("unavailable") end
+            return read(i)
+        end
+        eq(T.RestoreAfterReload(),1)
+        GetTotemInfo = read
+        truthy(T.active[2])
+        eq(T.active[1],nil)
+        eq(T.active[4],nil)
+    end)
     -- a new session of the game: its settings and the saved file stay, the character may be another one
     local function relog(opts)
         local kept, unitName, class, install = M.cvars, nil, nil, M.Install

@@ -6,8 +6,7 @@
 --    facing; the totem spawns ~3 yd away at a fixed angle per element. PLAYER_TOTEM_UPDATE tells when a slot changes. In combat GetTotemInfo is secret,
 --    but GetTotemDuration(slot) returns nil (not secret) when the slot is empty:
 --    that is what removes the totem.
---  * In instances we normally have no position. A manual beta recording can check the player's own
---    position in a dungeon. Never infer hidden coordinates or carry a world position into a dungeon.
+--  * Instance.lua maintains a separate frame of reference for personal casts in party/raid maps.
 local _, ns = ...
 local T = {}
 ns.Tracker = T
@@ -91,40 +90,14 @@ local function finePosition(un, uw, instance)
     return n, w
 end
 
-local function dungeonPosition(probe)
-    local t = GetTime()
-    if fine.probe == probe and fine.at == t then return fine.dn, fine.dw, fine.dm end
-    fine.probe, fine.at, fine.dn, fine.dw, fine.dm = probe, t, nil, nil, nil
-    probe.checks = probe.checks + 1
-    local ok, n, w, _, map = pcall(UnitPosition, "player")
-    local facing = T.Facing()
-    local why
-    if not ok then why = "unavailable"
-    elseif isSecret(n) or isSecret(w) or isSecret(map) then why = "hidden"
-    elseif not (number(n) and number(w) and number(map)) or (n == 0 and w == 0) then why = "noPosition"
-    elseif not facing then why = "noFacing"
-    else why = "readable" end
-    probe[why] = (probe[why] or 0) + 1
-    if why ~= probe.last then
-        probe.last = why
-        ns.Recorder.Event("dungeon", why)
-    end
-    if why ~= "readable" then T.ForgetTrail() return nil end
-    fine.dn, fine.dw, fine.dm, fine.used = n, w, map, false
-    T.Remember(t, n, w, map)
-    return n, w, map
-end
-
--- North, west and the world map id. Everything (totems, marker, player) must use this one position.
+-- All consumers of personal positions use the same coordinate frame for this tick.
 function T.PlayerPosition()
-    if IsInInstance then
-        local inside, kind = IsInInstance()
-        if inside then
-            local probe = kind == "party" and ns.Recorder and ns.Recorder.Dungeon()
-            if probe then return dungeonPosition(probe) end
-            return nil
-        end
+    local kind = ns.Instance.Kind()
+    if kind then
+        fine.used = false
+        return ns.Instance.Position(kind)
     end
+    ns.Instance.Outside()
     if not UnitPosition then return nil end
     local ok, un, uw, _, map = pcall(UnitPosition, "player")
     if not ok or not number(un) or not number(uw) or not number(map) then return nil end
@@ -140,6 +113,8 @@ function T.PlayerPosition()
 end
 
 function T.Facing()
+    local s = ns.Instance.state
+    if s.kind and s.kind ~= "blocked" and s.at == now() and s.source ~= "none" then return s.angle end
     if not GetPlayerFacing then return nil end
     local ok, d = pcall(GetPlayerFacing)
     if not ok or not number(d) then return nil end
@@ -197,8 +172,9 @@ end
 
 local function listen(t, n, w)
     local s, facing = seen, T.Facing()
-    local falling = IsFalling and IsFalling()
-    falling = not isSecret(falling) and falling and true or false
+    local ok, falling
+    if IsFalling then ok, falling = pcall(IsFalling) end
+    falling = ok and not isSecret(falling) and falling == true or false
     if not s.t then -- the first position, or the first after a portal: running already, the beat is not known
         s.moving, s.moved, s.course, s.due, s.late, s.rt = nil, t, nil, nil, nil, nil
         s.same, s.first, s.firstT = 0, facing, t
@@ -323,6 +299,7 @@ function T.OnSent(unit, _, cast, id)
     local sent = sentList[sentHead] or {}
     sentList[sentHead] = sent
     sent.cast = not isSecret(cast) and cast or nil
+    sent.answered = nil
     T.Mark(sent, id)
 end
 
@@ -333,7 +310,7 @@ local function sentOf(cast, id, t)
         local s = sentList[(sentHead - 1 - i) % SENT + 1]
         if s and s.id == id and t >= s.t and t - s.t <= WINDOW then
             if s.cast == nil or cast == nil or s.cast == cast then return s end
-            other = other or s
+            if not s.answered then other = other or s end
         end
     end
     return other -- the game named the two events differently: the last press of this spell
@@ -354,6 +331,7 @@ end
 function T.CastPosition(cast, id)
     local t = now()
     local sent = sentOf(cast, id, t)
+    if sent and ns.Instance.state.kind then sent.answered = true end
     local wait = sent and t - sent.t
     local queued, back
     local how = sent and "sent" or "none"
@@ -371,6 +349,9 @@ function T.CastPosition(cast, id)
     local at = t - back -- when the cast was taken
     local hereN, hereW, map, facing, hereFrom = T.PositionAt(at)
     if not hereN then return nil end
+    -- A movement or floor transition may have invalidated the local origin
+    -- between the keypress and the server response. Never move that cast to us.
+    if map < 0 and sent and sent.map ~= map then return nil end
     local n, w, from, why
     if sent and not queued then
         facing = sent.facing
@@ -548,7 +529,7 @@ end
 -- The player's class ("HUNTER"), nil while the game does not tell it.
 function T.Class()
     local ok, _, class = pcall(UnitClass, "player")
-    if not ok or class == nil or isSecret(class) then return nil end
+    if not ok or isSecret(class) or class == nil then return nil end
     return class
 end
 
@@ -602,6 +583,7 @@ function T.Register(element, id, n, w, map, back, wait, why, how)
         icon = info and info.icon or 136232,
         radius = info and info.radius or ns.DEFAULT_RADIUS,
         n = n, w = w, map = map,
+        level = ns.Instance.state.level,
         created = now(),
     }
     local area = id and ns.AREAS[id]
@@ -611,6 +593,7 @@ function T.Register(element, id, n, w, map, back, wait, why, how)
     local old = T.active[element]
     if old and old.guid and ns.Ground and ns.Ground._bound then ns.Ground._bound[old.guid] = nil end
     T.active[element] = reg
+    if map and map < 0 then ns.Instance.Placed(element, map) end
     T.ReadTimer(reg)
     if ns.Ground and ns.Ground.OnTotemRegistered then ns.Ground.OnTotemRegistered(element) end
     if ns.Nav then ns.Nav.NewTotem() end
@@ -625,13 +608,25 @@ function T.Register(element, id, n, w, map, back, wait, why, how)
     return reg
 end
 
+-- GetTotemInfo may return nothing. A missing or restricted result does
+-- not say the slot is empty. Keep the confirmed cast and try duration below.
+local function slotInfo(slot)
+    if InCombatLockdown() or not GetTotemInfo then return end
+    local ok, have, name, start, duration, _, _, spell = pcall(GetTotemInfo, slot)
+    if not ok or isSecret(have) or type(have) ~= "boolean" then return end
+    if not have then return false end
+    if isSecret(name) or type(name) ~= "string" or not number(duration) then return end
+    if name == "" or duration <= 0 then return false end
+    return true, number(start) and start or nil, duration, number(spell) and spell or nil
+end
+
 -- Out of combat the game gives the totem's start and duration: exact timer.
 function T.ReadTimer(reg)
-    if reg.area or InCombatLockdown() or not GetTotemInfo or reg.test then return end
-    local _, name, start, duration = GetTotemInfo(reg.element)
-    if isSecret(start) or isSecret(duration) or isSecret(name) then return end
-    if type(start) == "number" and type(duration) == "number" and duration > 0 then
+    if reg.area or reg.test then return end
+    local have, start, duration, spell = slotInfo(reg.element)
+    if have and start and (not spell or not reg.spell or spell == reg.spell) then
         reg.expires = start + duration
+        if not reg.slotStart and math.abs(start-reg.created) <= 1 then reg.slotStart = start end
     end
 end
 
@@ -678,6 +673,7 @@ end
 -- with neither name nor size: the ones they replaced are taken back.
 local function onCall(cast, id)
     local n, w, map, facing, back, wait = T.CastPosition(cast, id)
+    if map and map < 0 then ns.Instance.Placed(nil, map) end
     local t = now()
     local ground = ns.Ground
     for element = 1, 4 do
@@ -694,6 +690,7 @@ local function onCall(cast, id)
             local from = reg.n and n and math.sqrt((reg.n - n) ^ 2 + (reg.w - w) ^ 2) or nil
             reg.n, reg.w = T.SpawnPoint(element, n, w, facing)
             reg.map, reg.moved = map, t
+            reg.level = ns.Instance.state.level
             T.ReadTimer(reg)
             if ns.Recorder then ns.Recorder.Event("call", element, reg.name, reg.n, reg.w, from, back, wait) end
         end
@@ -780,15 +777,11 @@ end
 
 -- Is the slot empty? true / false / nil (cannot tell right now)
 function T.IsSlotEmpty(slot)
-    if not InCombatLockdown() and GetTotemInfo then
-        local _, name, _, duration = GetTotemInfo(slot)
-        if not isSecret(duration) and not isSecret(name) then
-            return (duration or 0) == 0 or name == nil or name == ""
-        end
-    end
+    local have = slotInfo(slot)
+    if have ~= nil then return not have end
     if GetTotemDuration then
         local ok, obj = pcall(GetTotemDuration, slot)
-        if ok then return obj == nil end
+        if ok and not isSecret(obj) then return obj == nil end
     end
     return nil
 end
@@ -812,11 +805,10 @@ function T.OnSlotChanged(slot)
                     T.Register(slot, id, sn, sw, pending.map, pending.back, pending.wait, pending.why,
                         pending.how)
                     pending = nil
-                else
-                    if not InCombatLockdown() and GetTotemInfo then
-                        local _, _, _, _, _, _, spell = GetTotemInfo(slot)
-                        if type(spell) == "number" and not isSecret(spell) then id = spell end
-                    end
+                elseif not ns.Instance.Kind() then
+                    -- A slot update alone has no place or cast time in an instance.
+                    local _, _, _, spell = slotInfo(slot)
+                    id = spell
                     local n, w, map, facing, back, wait = T.CastPosition(nil, id)
                     local sn, sw = T.SpawnPoint(slot, n, w, facing)
                     if reg and not reg.test then replaced[slot] = { reg = reg, t = now() } end
@@ -834,15 +826,16 @@ end
 -- same totem is still up (same slot, same start time).
 function T.SaveForReload()
     if not ns.db then return end
+    if ns.Instance.Kind() then ns.db.keptTotems = nil return end
     local kept = {}
     for element, reg in pairs(T.active) do
         local area = reg.area and ns.AREAS[reg.spell]
         -- what ends with your cast, or a moment after it, is not worth keeping
-        if not reg.test and reg.n and reg.w and not (area and (area.channel or area.class == "MISC" or area.key == "distract")) then
+        if not reg.test and reg.n and reg.w and reg.map and reg.map >= 0 and not (area and (area.channel or area.class == "MISC" or area.key == "distract")) then
             local start
-            if not reg.area and not InCombatLockdown() and GetTotemInfo then
-                local _, _, st = GetTotemInfo(element)
-                if type(st) == "number" and not isSecret(st) then start = st end
+            if not reg.area then
+                local _, st = slotInfo(element)
+                start = reg.slotStart or st
             end
             kept[element] = { spell = reg.spell, n = reg.n, w = reg.w, map = reg.map, created = reg.created, moved = reg.moved,
                 expires = reg.expires, start = start, wentOff = reg.wentOff }
@@ -855,6 +848,7 @@ function T.RestoreAfterReload()
     local kept = ns.db and ns.db.keptTotems
     if not kept then return 0 end
     ns.db.keptTotems = nil
+    if ns.Instance.Kind() then return 0 end
     local n = 0
     for element, k in pairs(kept) do
         element = tonumber(element)
@@ -863,13 +857,11 @@ function T.RestoreAfterReload()
         if area then
             element, same = area.slot, T.Shown(area)
         elseif alive and element and not InCombatLockdown() and GetTotemInfo then
-            local _, name, st, dur = GetTotemInfo(element)
-            if not (isSecret(name) or isSecret(st) or isSecret(dur)) then
-                same = (dur or 0) > 0 and name ~= nil and name ~= ""
-                    and (k.start == nil or (type(st) == "number" and math.abs(st - k.start) < 0.05))
-            end
+            local have, st, _, spell = slotInfo(element)
+            same = have and (not k.spell or not spell or spell == k.spell)
+                and (k.start == nil or (st and math.abs(st - k.start) < 0.05))
         end
-        if alive and same and element and not T.active[element] then
+        if alive and same and element and not T.active[element] and number(k.map) and k.map >= 0 then
             local reg = T.Register(element, k.spell, k.n, k.w, k.map)
             if reg then
                 reg.created = k.created or reg.created
@@ -929,7 +921,7 @@ end
 -- After a map change the old positions are no longer valid.
 function T.OnMapChanged()
     T.ForgetTrail()
-    fine.t, fine.at, fine.probe = nil, nil, nil
+    fine.t = nil
     sentList, sentHead, pending = {}, 0, nil
     local _, _, map = T.PlayerPosition()
     for element, reg in pairs(T.active) do

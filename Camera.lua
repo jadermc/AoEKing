@@ -45,6 +45,7 @@ local AIM_MIN, AIM_MAX = 0.4, 7 -- yd: what the aim height of any body, mount or
 local AIMS = { { 1.1, 0.6 }, { 2.3, 0.6 }, { 3.6, 0.8 }, { 5.3, 1 } } -- where to look for it when the known one proves wrong
 local HAND_Y, HAND_P = 400, 150 -- the roughest movement of the view (noise of the angular speeds, rad^2/s^3)
 local PUSH = 3000       -- the same for the distance when something pushes the camera (yd^2/s^3)
+local LEAP_Y, LEAP_P = 0.15 ^ 2, 0.06 ^ 2 -- rad^2: a pull of the hand between two pictures
 local JERK = 0.004 ^ 2  -- s^2: the most a slow mouse may be off, see C.jerk
 
 local st = { ok = false, reason = "off" }
@@ -52,11 +53,13 @@ local fr = {}           -- what is known about this frame (the table is reused)
 C.state, C.frame = st, fr
 C.stats = { shaky = 0, start = 0, place = 0, surprise = 0, check = 0, size = 0, prove = 0, gain = 0, sick = 0 }
 C.checks = { n = 0, sum = 0, max = 0 } -- C.edge: the drawn circles compared with the game, in UI pixels
+C.lates = { n = 0, sum = 0, max = 0 } -- the pictures put right by C.Late, and by how many UI pixels
 
 -- A yes/no answer of the game; nil when the game hides it from addons.
 local function flag(ask)
-    local v = ask and ask()
-    if issecretvalue and issecretvalue(v) then return nil end
+    if not ask then return nil end
+    local ok, v = pcall(ask)
+    if not ok or ns.Tracker.IsSecret(v) then return nil end
     return v
 end
 
@@ -488,9 +491,12 @@ local function fail(reason)
     return nil
 end
 
+-- The last steps of the view, the three ways to tell the next one and how far each was off lately, see follow.
+local trail = { n = 0, still = 0, y = {}, p = {}, t = {}, ty = {}, tp = {}, off = { 0.1, 0.1, 0.1 } }
 local function restart()
     -- the next start takes less for granted (see begin), until the aim height is settled
     if st.bank and st.aim then st.fails = (st.fails or 0) + 1 end
+    st.resting, st.goY, st.goP, trail.n, trail.still, trail.told = nil, nil, nil, 0, 0, nil
     st.bank, st.check, st.doubt, st.glide, st.wd, st.wp, st.odd = nil, nil, nil, nil, nil, nil, nil
     -- and after the second failure in a row it begins on another side of you: a pin that shows exactly sideways
     -- in the view has no exact pose
@@ -544,9 +550,22 @@ local function timing(zoom)
     if late == (C.late or false) then C.sure = min(3, C.sure + 1)
     elseif C.sure > 0 then C.sure = C.sure - 1
     else
-        C.late = late
+        C.late, C.shown = late, 0
         return true
     end
+end
+
+-- The same in the middle of a turn, for C.Late: a moved pin was read close to the place it has now, seen with the
+-- view that was expected, and far from the one it had (x = that view; n, w = the pin from you).
+C.shown = 0
+local function witness(x, n, w)
+    local px, py = project(x, fr.f, n, w)
+    local qx, qy = project(x, fr.f, st.an - st.rn, st.aw - st.rw)
+    if not (px and qx) then return end
+    local way = (px - qx) ^ 2 + (py - qy) ^ 2
+    if way < 30 * 30 then return end
+    if (px - fr.mx) ^ 2 + (py - fr.my) ^ 2 < 0.04 * way then C.shown = min(3, C.shown + 1)
+    elseif (qx - fr.mx) ^ 2 + (qy - fr.my) ^ 2 < 0.04 * way then C.shown = 0 end
 end
 
 -- How jerky the turn is (C.jerk). As long as too little is allowed for it, the view is ahead of what was
@@ -563,9 +582,9 @@ end
 -- True when the view stands where it stood in the picture before: you stopped, or the mouse has not reported
 -- since. Then nothing else has to explain why it is not where the turn would have brought it.
 local was = {}
-local function stood(n, w)
+local function stood(n, w, tol)
     local px, py = project(was, fr.f, n, w)
-    return px and abs(px - fr.mx) < 3 and abs(py - fr.my) < 3
+    return px and abs(px - fr.mx) < (tol or 3) and abs(py - fr.my) < (tol or 3)
 end
 
 -- A second opinion while everything is settled: the same camera, with the aim height free. When that explains the
@@ -663,7 +682,13 @@ local function advance(bank, zoom, now)
         rate = C.ZoomSpeed() * dt
         free = free + (0.6 * rate) ^ 2 / dt
     end
+    st.slack, st.leapt = free, nil
     was[1], was[2], was[5], was[6] = x[1] + x[8], x[2] + x[9], x[5], x[6]
+    local drag = fr.input and fr.mx and not st.glide and not st.aim and not bank[1].loose and not fr.moving
+    local resting = drag and stood(st.sn - st.rn, st.sw - st.rw, 0.8)
+    local stopped = resting and (dt > 0.008 or size == 7 or (st.resting or 0) > 0.014) and max(abs(x[3]), abs(x[4])) * dt * fr.f > 4
+    local jump = drag and not resting and not (C.late and bank[2]) and (st.resting or 0) > 0.014
+    st.resting = resting and (st.resting or 0) + dt or nil
     local qy, qp = st.qy, st.qp
     -- Something holds the camera in and nobody touches it: then only the distance changes. When a reading says
     -- otherwise, the view turns by itself (a saved view, for example): for a second nothing is taken for granted.
@@ -676,7 +701,11 @@ local function advance(bank, zoom, now)
             F.was5 = F.x[5]
             F.x[5], F.under = F.x[5] + clamp(way, -rate, rate), abs(way) > rate
         end
-        if st.calm and F.loose then
+        if stopped and F == bank[1] then
+            x[1], x[2] = was[1], was[2]
+            hold(F)
+            predict(F, dt, 0, 0, 0.004)
+        elseif st.calm and F.loose then
             hold(F)
             predict(F, dt, 0, 0, 1, PUSH)
         else
@@ -690,8 +719,22 @@ local function advance(bank, zoom, now)
         return
     end
     local n, w = st.sn - st.rn, st.sw - st.rw
+    if jump then
+        local P = bank[1].p
+        P[1][1], P[2][2] = P[1][1] + LEAP_Y, P[2][2] + LEAP_P
+    end
+    if st.an and not bank[1].loose then witness(bank[1].x, n, w) end
     st.pre = assign(st.pre or newFilter(), bank[1])
     for _, F in ipairs(bank) do take(F, n, w) end
+    if jump then
+        local y, p = wrap(x[1]-was[1])/dt, (x[2]-was[2])/dt
+        if abs(y)>7 or abs(p)>3 then
+            hold(bank[1])
+            st.leapt = true
+        else
+            x[3], x[4] = y, p
+        end
+    end
     for _, F in ipairs(bank) do
         -- the readings do not follow the wheel's glide: something holds the camera
         if F.ramp and F.under and F.was5 then
@@ -739,6 +782,52 @@ local function advance(bank, zoom, now)
     if not bank[1].wrong and bank[1].chi < LIMIT then st.good = now elseif st.seen < 4 then st.again = true end
 end
 
+-- Where the view will be in the picture that is being made, seen from the last one. A hand does not move evenly and
+-- the mouse reports when it wants to, so the last step alone says little. There are three ways to tell: the speed
+-- of the filter (best for an even turn), the mean of the last 28 ms, a little less (best for a hand: measured in a
+-- recording of real play), and no step at all (best when the view moves now and then). The less a way was off
+-- lately, the more it counts. F = false: nothing to go by yet, then it is the speed of the filter.
+-- SPAN and LATELY in seconds, FADE = how much of the mean goes on, FINE in square UI pixels.
+local SPAN, FADE, LATELY, FINE, STEPS = 0.028, 0.9, 0.08, 0.03, 12
+local function follow(F, dt, later)
+    local T = trail
+    st.goY, st.goP = nil, nil
+    if not F then T.n, T.still, T.told = 0, 0, nil return end
+    local x, f = F.x, fr.f
+    local ny, np = x[1] + x[8], x[2] + x[9] -- the view of the last picture
+    local y, p = wrap(ny - was[1]), np - was[2]
+    local still = max(abs(y), abs(p)) * f < 0.8
+    if T.told and not (still and T.told * f < 0.8) then
+        local keep = exp(-dt / LATELY)
+        for i = 1, 3 do
+            T.off[i] = keep * T.off[i] + (1 - keep) * f * f * (wrap(T.ty[i] - ny) ^ 2 + (T.tp[i] - np) ^ 2)
+        end
+    end
+    local i = T.n % STEPS + 1
+    T.n, T.y[i], T.p[i], T.t[i], T.still = T.n + 1, y, p, dt, still and T.still + dt or 0
+    local left, k = SPAN, T.n
+    y, p = 0, 0
+    while left > 0 and k > max(0, T.n - STEPS) do
+        i = (k - 1) % STEPS + 1
+        local part = min(1, left / T.t[i])
+        y, p, left, k = y + part * T.y[i], p + part * T.p[i], left - T.t[i], k - 1
+    end
+    if left > 0 then T.told = nil return end
+    -- (at a high frame rate a slow mouse leaves pictures out in the middle of a turn)
+    local go = (st.leapt or still and (dt > 0.008 or T.still > 0.014)) and 0 or later * FADE / SPAN
+    T.ty[1], T.tp[1] = x[1] + x[3] * later, x[2] + x[4] * later
+    T.ty[2], T.tp[2] = ny + y * go, np + p * go
+    T.ty[3], T.tp[3] = ny, np
+    T.told = max(abs(x[3]), abs(x[4])) * later
+    local sum = 0
+    y, p = 0, 0
+    for w = 1, 3 do
+        local much = 1 / (FINE + T.off[w]) ^ 3
+        sum, y, p = sum + much, y + much * (T.ty[w] - x[1]), p + much * (T.tp[w] - x[2])
+    end
+    st.goY, st.goP = y / sum, p / sum
+end
+
 -- The first reading: every pose that explains it, at the wanted distance and closer (a wall).
 -- After a start that came to nothing also closer ones, and other aim heights: another mount, a costume or a
 -- potion can have changed the one that is known.
@@ -778,8 +867,7 @@ end
 -- The point of your body the camera aims at: on foot, mounted and each animal form have their own height.
 function C.AimKey()
     local key = ns.Track.AimKey()
-    local form = key == "aimHeight" and GetShapeshiftFormID and GetShapeshiftFormID() or nil
-    if form and issecretvalue and issecretvalue(form) then form = nil end
+    local form = key == "aimHeight" and flag(GetShapeshiftFormID)
     return type(form) == "number" and form > 0 and key .. "Form" .. form or key
 end
 
@@ -807,7 +895,7 @@ local function edgeSpot(x, pn, pw, cx, cy)
 end
 
 local function compare(n, w, mx, my, now)
-    local o, k = st.shown, C.checks
+    local o, k = st.guess or st.shown, C.checks
     if not o then return end
     at[1], at[2], at[5], at[6] = o.yaw, o.pitch, o.dist, o.ht
     local px, py = project(at, fr.f, n - o.pn, w - o.pw)
@@ -853,7 +941,7 @@ function C.Update(base, pn, pw, map, facing, uiScale, wanted, elapsed)
     if not seen or lead <= 0 then seen, before = facing, st.facing end
     st.rn, st.rw = rn, rw
     local zoom = base.zoom
-    local right = IsMouselooking and IsMouselooking() or IsMouseButtonDown and IsMouseButtonDown("RightButton")
+    local right = ns.Ground.CameraButton(IsMouselooking) or ns.Ground.CameraButton(IsMouseButtonDown,"RightButton")
     st.rightT = right and (st.rightT or now) or nil
     local steer = right and now - st.rightT > 0.03
     local look = steer
@@ -900,9 +988,15 @@ function C.Update(base, pn, pw, map, facing, uiScale, wanted, elapsed)
     local en, ew = st.en, st.ew -- the last picture had the pin on the edge of a circle
     st.en, st.ew = nil, nil
     fr.x, fr.y, fr.n, fr.w, fr.visit = nil, nil, en or st.sn, ew or st.sw, en
+    fr.hx, fr.hy, fr.fix = nil, nil, st.fix
+    if st.fix then
+        local k = C.lates
+        k.n, k.sum, k.max, st.fix = k.n + 1, k.sum + st.fix, max(k.max, st.fix), nil
+    end
     if st.sn and st.frame > st.mframe and N.state.ours then
         local x, y = N.Measure(uiScale)
         if x then fr.x, fr.y = x - base.cx, y - base.cy end
+        if N.watch.lastX then fr.hx, fr.hy = N.watch.lastX - base.cx, N.watch.lastY - base.cy end
         if en then
             if x then
                 compare(en, ew, fr.x, fr.y, now)
@@ -925,7 +1019,9 @@ function C.Update(base, pn, pw, map, facing, uiScale, wanted, elapsed)
         fr.mx, fr.my = nil, nil
     end
     if st.bank then
+        local F = st.bank[1]
         advance(st.bank, zoom, now)
+        follow(st.bank[1] == F and not F.loose and not st.aim and (fr.input or fr.turned) and F, dt, lead * step)
         if st.why == "clamped" then
             -- out of the screen although it should be well inside: the view jumped (a saved view)
             local px, py = project(st.bank[1].x, fr.f, st.sn - rn, st.sw - rw)
@@ -1051,9 +1147,10 @@ function C.Update(base, pn, pw, map, facing, uiScale, wanted, elapsed)
     -- 3) The pin for the picture of this frame, and the yaw it will have.
     local later = lead * step
     local yn = facing
+    st.sureYaw = nil
     if F then
         local x = F.x
-        yn = x[1] + x[3] * later
+        yn = x[1] + (st.goY or x[3] * later)
         if lead > 0 then
             -- When your facing explained the last picture, it tells this one as well: the right button is held (a
             -- stun or fear shows at once as a difference), or the keys turn you and the camera comes along.
@@ -1065,7 +1162,10 @@ function C.Update(base, pn, pw, map, facing, uiScale, wanted, elapsed)
             elseif not fr.visit then st.leads = nil end
             -- (after a rest the first turn shows in the facing at once: held, the button turns both)
             if st.leads and (steer or not (look or touch))
-                or right and st.miss and abs(st.miss) < TRUST and abs(turn) > 1e-4 then yn = facing - st.miss end
+                or right and st.miss and abs(st.miss) < TRUST and abs(turn) > 1e-4 then
+                yn = facing - st.miss
+                st.sureYaw = yn
+            end
         end
     end
     local ahead, side, jump
@@ -1142,11 +1242,12 @@ function C.Update(base, pn, pw, map, facing, uiScale, wanted, elapsed)
     st.yaw, st.pitch, st.dist, st.ht, st.yawRate = wrap(x[1]), x[2], x[5], x[6], x[3]
     st.rms = 0
     mirror()
-    local yaw, pitch = wrap(yn), clamp(x[2] + x[4] * later, PITCH_MIN, PITCH_MAX)
+    local yaw, pitch = wrap(yn), clamp(x[2] + (st.goP or x[4] * later), PITCH_MIN, PITCH_MAX)
     local hn, hw = cn, cw
     local rate = C.ZoomSpeed() * later -- the wheel is still at work: this picture has one more step of it
     local far = F.ramp and x[5] + clamp(zoom - x[5], -rate, rate) or x[5]
-    local ht = x[6] + rise(now, step)
+    st.lift, st.guess = rise(now, step), nil
+    local ht = x[6] + st.lift
     local o = st.shown
     if o and (abs(wrap(yaw - o.yaw)) + abs(pitch - o.pitch)) * fr.f < 0.3
         and abs(far - o.dist) + abs(ht - o.ht) + abs(hn - o.pn) + abs(hw - o.pw) < 0.004 then
@@ -1155,4 +1256,93 @@ function C.Update(base, pn, pw, map, facing, uiScale, wanted, elapsed)
     end
     st.shown = { yaw = yaw, pitch = pitch, dist = far, ht = ht, rms = 0, points = 1, how = st.how, pn = hn, pw = hw }
     return st.shown
+end
+
+-- The picture itself. After the addons ran the game puts its marker on its spot of the coming picture, and
+-- ns.Nav.Watch hears where (mx, my = from the middle of the screen). With that the camera is known instead of
+-- guessed, also in the picture in which a turn begins, stops or changes its mind.
+-- Returns the camera to draw again with, or nil when what is drawn is right already. The word can come twice for
+-- one picture: every time it starts from the guess of this frame, and a word that nothing explains (or none: mx =
+-- nil) brings the guess back. The tracker itself learns nothing here, the next frame reads the same place anyway.
+local GLANCE, GLANCE_ROUGH = 0.3, 3 -- px: less than this is not worth a second drawing (rough: see motion)
+local fresh = newFilter()
+
+-- How this picture can differ from the guess, the most likely first. Returns false when there is no such way.
+local function expect(way, F, g)
+    local x, p, dt = fresh.x, fresh.p, st.step
+    local hand = st.touch or fr.input or fr.turned
+    fr.yaw = nil
+    assign(fresh, F)
+    if way == 1 then
+        if F.loose and st.calm and not hand then -- something holds the camera, and only that can have moved
+            hold(fresh)
+            predict(fresh, dt, 0, 0, 1, PUSH)
+        else
+            predict(fresh, dt, st.qy, st.qp, F.loose and max(1, st.slack or 1) or 0.004, F.loose and PUSH)
+        end
+        fr.yaw = st.sureYaw
+    elseif way == 2 and not hand then -- nobody touches it: a wall
+        hold(fresh)
+        predict(fresh, dt, 0, 0, (0.3 * max(3, g.dist)) ^ 2 / dt, PUSH)
+    elseif way == 2 or way == 3 and not hand then -- the view turned all the same, or your facing does not tell
+        predict(fresh, dt, HAND_Y, HAND_P, F.loose and max(1, st.slack or 1) or 0.004, F.loose and PUSH)
+    elseif way == 3 and not F.loose then -- a hand can also pull the view to another place between two pictures
+        predict(fresh, dt, HAND_Y, HAND_P, 0.004)
+        p[1][1], p[2][2] = p[1][1] + LEAP_Y, p[2][2] + LEAP_P
+    else return false end
+    x[1], x[2], x[5], x[8], x[9] = g.yaw, g.pitch, g.dist, 0, 0
+    return true
+end
+
+-- By how many pixels the guess misses, or nil when the word says nothing.
+local function missed(g, n, w, n0, w0, mx, my)
+    at[1], at[2], at[5], at[6] = g.yaw, g.pitch, g.dist, g.ht - st.lift -- (a jump lifts the pin with you)
+    local px, py = project(at, fr.f, n, w)
+    if not px then return nil end
+    local miss = sqrt((px - mx) ^ 2 + (py - my) ^ 2)
+    if st.mframe == st.frame and C.sure < 1 and C.shown < 2 then
+        -- the pin was moved just now, and whether this picture shows it there already is not proven yet
+        local qx, qy = project(at, fr.f, n0, w0)
+        if qx and sqrt((qx - mx) ^ 2 + (qy - my) ^ 2) < miss then return nil end
+    end
+    return miss
+end
+
+function C.Late(mx, my)
+    local F, g, o = st.bank and st.bank[1], st.guess or st.shown, st.shown
+    if not (st.ok and F and g and st.lift) or C.Lead() <= 0 then return nil end
+    local n, w, n0, w0 = st.en or st.mn, st.ew or st.mw, st.on, st.ow
+    if C.late then n, w, n0, w0 = n0, w0, n, w end
+    if not (n and n0) then return nil end
+    n, w, n0, w0 = n - st.cn, w - st.cw, n0 - st.cn, w0 - st.cw
+    local yaw, pitch, dist, ht, x = g.yaw, g.pitch, g.dist, g.ht, fresh.x
+    local miss = mx and missed(g, n, w, n0, w0, mx, my)
+    st.fix = miss and 0
+    if miss and miss > (st.rough and GLANCE_ROUGH or GLANCE) then
+        local kx, ky, kf, kb = fr.mx, fr.my, fr.yaw, fr.facing
+        fr.mx, fr.my, fr.facing, st.fix = mx, my, nil, nil
+        for way = 1, 3 do
+            local chi = expect(way, F, g) and correct(fresh, n, w)
+            if chi and chi < SURPRISE then
+                yaw, pitch, dist, ht = wrap(x[1] + x[8]), clamp(x[2] + x[9], PITCH_MIN, PITCH_MAX), x[5], x[6] + st.lift
+                st.fix = miss
+                break
+            end
+        end
+        fr.mx, fr.my, fr.yaw, fr.facing = kx, ky, kf, kb
+    end
+    if (abs(wrap(yaw - o.yaw)) + abs(pitch - o.pitch)) * fr.f < 0.3 and abs(dist - o.dist) + abs(ht - o.ht) < 0.004 then
+        return nil
+    end
+    st.guess = g
+    st.shown = { yaw = yaw, pitch = pitch, dist = dist, ht = ht, rms = 0, points = 1, how = g.how, pn = g.pn, pw = g.pw }
+    return st.shown
+end
+
+-- For /aoe diag and the recordings: does that word come, is it right, and what did it mend (UI pixels)?
+function C.WordReport()
+    local h, k = ns.Nav.watch, C.lates
+    return string.format("proven=%s heard=%d agreed=%d wrong=%d missed=%d twice=%d used=%d mean=%.1f max=%.1f%s",
+        h.good >= h.need and "yes" or "no", h.heard, h.agreed, h.wrong, h.missed, h.twice,
+        k.n, k.n > 0 and k.sum / k.n or 0, k.max, h.error and " error=" .. h.error or "")
 end

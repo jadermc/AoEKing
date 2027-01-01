@@ -455,7 +455,7 @@ return function(test, setup, M, truth, cast, frames, eq, check, near)
         eq(next(T.active), nil) check(not ns.Aim.Wants())
     end)
 
-    scenario("only a manual Shaman beta recording can measure a dungeon", "SHAMAN", function(ns, T, G)
+    scenario("personal dungeon measurements work with and without a manual Shaman recording", "SHAMAN", function(ns, T, G)
         M.instance, M.instanceType, M.navOn = true, "party", true
         local calls = 0
         UnitPosition = function(u)
@@ -463,9 +463,9 @@ return function(test, setup, M, truth, cast, frames, eq, check, near)
             return 0.001, 0.001, 0, 1
         end
         GetPlayerFacing = function() return 0 end
-        eq(T.PlayerPosition(), nil)
+        near(T.PlayerPosition(), 0.001)
         ns.RecorderModule.Start("120", true)
-        eq(AoEKingDB.diag.dungeon, nil) eq(T.PlayerPosition(), nil)
+        eq(AoEKingDB.diag.dungeon, nil) near(T.PlayerPosition(), 0.001)
         ns.RecorderModule.Stop("manual")
         ns.RecorderModule.Start("120")
         local d = AoEKingDB.diag.dungeon
@@ -478,15 +478,16 @@ return function(test, setup, M, truth, cast, frames, eq, check, near)
         eq(calls, 0)
         ns.RecorderModule.Stop("manual")
         frames(2, 60)
-        eq(G._mode, "noPosition") check(not ns.Nav.state.ours)
-        check(not G._drawings.e2.icon:IsShown())
+        eq(G._mode, "nav")
+        check(G._drawings.e2.icon:IsShown())
         ns.version = "1.1.0"
         ns.RecorderModule.Start("120")
-        eq(AoEKingDB.diag.dungeon, nil) eq(T.PlayerPosition(), nil)
+        eq(AoEKingDB.diag.dungeon, nil) near(T.PlayerPosition(), 0.001)
     end)
 
-    scenario("dungeon hides unavailable data, ignores raids and times out without frames", "SHAMAN", function(ns, T, G)
+    scenario("dungeon counters report raw data, stay private to party and time out without frames", "SHAMAN", function(ns, T, G)
         M.instance, M.instanceType = true, "party"
+        C_Map.GetPlayerMapPosition = function() return nil end
         ns.RecorderModule.Start("10")
         local d = AoEKingDB.diag.dungeon
         local function unavailable(why, fn)
@@ -501,14 +502,16 @@ return function(test, setup, M, truth, cast, frames, eq, check, near)
         unavailable("unavailable", function() error("restricted") end)
         UnitPosition = function() return 1, 2, 0, 1 end
         local checks = d.checks
-        for _, kind in ipairs({ "raid", "arena", "pvp" }) do
+        M.instanceType = "raid"
+        frames(1, 60) near(T.PlayerPosition(), 1) eq(d.checks, checks)
+        for _, kind in ipairs({ "arena", "pvp" }) do
             M.instanceType = kind
             frames(1, 60) eq(T.PlayerPosition(), nil) eq(d.checks, checks)
         end
         M.instanceType = "party"
         M.Advance(11)
         for _, tick in ipairs(M.tickers) do tick() end
-        check(not ns.RecorderModule.Active()) eq(T.PlayerPosition(), nil)
+        check(not ns.RecorderModule.Active()) near(T.PlayerPosition(), 1)
         eq(AoEKingDB.diag.stopped, "time")
     end)
 end

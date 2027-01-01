@@ -1,26 +1,32 @@
 -- Run from the packaged addon directory, against the files in its actual manifest.
 local testRoot, flavor = ...
 local M = dofile(testRoot .. "/wow_mock.lua")
-local files, version, iface, savedVars, authors = {}, nil, nil, nil, 0
+local files, version, iface, savedVars = {}
 for line in io.lines("AoEKing.toc") do
-    line = line:gsub("\r$", "")
-    if line:match("^## Author:") then
-        authors = authors + 1
-        assert(line == "## Author: GiantCrab", "unexpected author")
-    end
     version = version or line:match("^## Version:%s*(%S+)")
     iface = iface or line:match("^## Interface:%s*(%S+)")
     savedVars = savedVars or line:match("^## SavedVariables:%s*(%S+)")
     if not line:match("^##") and line:match("%S") then files[#files + 1] = line:match("^%s*(.-)%s*$") end
 end
-assert(authors == 1, "expected exactly one author")
 assert(version, "missing ## Version in AoEKing.toc")
+do
+    local authors = 0
+    for line in io.lines("AoEKing.toc") do
+        if line:match("^## Author:") then
+            authors = authors + 1
+            assert(line:gsub("\r$", "") == "## Author: GiantCrab", "unexpected author")
+        end
+    end
+    assert(authors == 1, "expected exactly one author")
+end
 assert(iface == "16001", "unexpected ## Interface in AoEKing.toc: " .. tostring(iface))
 assert(savedVars and savedVars:find("AoEKingDB", 1, true), "missing ## SavedVariables: AoEKingDB in AoEKing.toc")
 do
     local bf = assert(io.open("Bindings.xml", "rb"), "missing Bindings.xml")
     local xml = bf:read("*a")
     bf:close()
+    assert(xml:find("AOEKING_ALIGN", 1, true) and xml:find("align", 1, true), "missing instance binding")
+    assert(xml:find("AOEKING_ANCHOR", 1, true) and xml:find("anchor", 1, true), "missing totem binding")
     assert(xml:find("ground", 1, true) and xml:find("radar", 1, true) and xml:find("config", 1, true), "Bindings.xml missing expected bindings")
 end
 do -- what the addon says it is when the game cannot read the manifest
@@ -47,6 +53,7 @@ do -- a text that went through the wrong encoding has "?" where its letters were
     assert(languages == 7, "languages checked: " .. languages) -- six files, and esMX reads the one of esES
 end
 local dev = flavor == "dev"
+local records = flavor ~= "public" -- a test build has "/aoe record", the published one has not
 local expectedFlags = {
     enUS = "US GB", deDE = "DE", frFR = "FR", ruRU = "RU", ptBR = "BR", esES = "ES",
 }
@@ -188,17 +195,19 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
     end
     local help = table.concat(ns.L.HELP, "\n")
     for _, key in ipairs({ "test", "status", "plates", "record" }) do
-        assert((ns.Commands[key] ~= nil) == dev, key)
-        assert((help:find("/aoe " .. key, 1, true) ~= nil) == dev, "help for " .. key)
-        if not dev then SlashCmdList.AOEKING(key) end
+        local has = dev or key == "record" and records
+        assert((ns.Commands[key] ~= nil) == has, key)
+        assert((help:find("/aoe " .. key, 1, true) ~= nil) == has, "help for " .. key)
+        if not has then SlashCmdList.AOEKING(key) end
     end
-    for _, key in ipairs({ "config", "ground", "clear", "radar", "export", "diag", "reset" }) do
+    for _, key in ipairs({ "config", "ground", "clear", "radar", "export", "diag", "reset", "align", "anchor" }) do
         assert(ns.Commands[key] and help:find("/aoe " .. key, 1, true), key)
     end
     -- Keep the complete command vocabulary independent of the selected language.
     local allowed = {}
-    local names = "config diag ground radar lock unlock clear export import reset"
-    if dev then names = names .. " test status plates record radius save perf pin hud probe" end
+    local names = "config diag align anchor ground radar lock unlock clear export import reset"
+    if records then names = names .. " record" end
+    if dev then names = names .. " test status plates radius save perf pin hud probe" end
     for key in names:gmatch("%w+") do
         allowed[key] = true
         assert(ns.Commands[key], "missing command: " .. key)
@@ -223,6 +232,7 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
             assert(references(text) == references(ns.LOCALES.enUS[key]), locale .. "." .. key)
         end
     end
+    assert(BINDING_NAME_AOEKING_ANCHOR == ns.L.BIND_ANCHOR and ns.L.BIND_ANCHOR)
     local C = ns.Config
     if dev then
         assert(C._devBox and not C._devBox:IsShown(), "internal tools initially hidden")
@@ -273,14 +283,15 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
         end
     end
     assert(ns.SelectLanguage(locale))
-    if dev then
-        SlashCmdList.AOEKING("status")
-        SlashCmdList.AOEKING("record 30")
-        assert(not AoEKingDB.diag.probe)
+    if dev then SlashCmdList.AOEKING("status") end
+    SlashCmdList.AOEKING(dev and "record 30" or "record 30 probe")
+    if records then
+        assert(ns.Recorder and not AoEKingDB.diag.probe and not AoEKingDB.diag.auto)
         assert(AoEKingDB.diag.language == locale and AoEKingDB.diag.locale == GetLocale())
     else
-        SlashCmdList.AOEKING("record 30 probe")
         assert(not ns.Recorder and not AoEKingDB.diag)
+    end
+    if not dev then
         ns.db.radii.strength = 42
         assert(not ns.Profile.Import("AOEK2:radii.strength=50"))
         assert(ns.Tracker.Info(8160).radius == 20)
@@ -289,8 +300,13 @@ for _, locale in ipairs({ "enUS", "ptBR", "esES", "esMX", "deDE", "frFR", "ruRU"
     M.Advance(0.25)
     M.Update(AoEKingGround, 0.25)
     assert(savedViews() == 0)
-    if dev then assert(#AoEKingDB.diag.samples > 0)
-    else assert(not ns.Recorder and not AoEKingDB.diag) end
+    if records then
+        assert(#AoEKingDB.diag.samples > 0)
+        SlashCmdList.AOEKING("record")
+        assert(not ns.Recorder and AoEKingDB.diag.stopped == "command" and not ns.Camera.edge)
+        SlashCmdList.AOEKING("record clear")
+    end
+    assert(not ns.Recorder and not AoEKingDB.diag)
     assert(ns.Nav.PlaceAt(0, 0, 2, 2, 1))
     M.FireEvent("PLAYER_LOGOUT")
     assert(not M.userPin and not AoEKingDB.ownPin)
@@ -323,21 +339,45 @@ M.FireEvent("PLAYER_LOGOUT")
 assert(savedViews() == 0 and #first.log == 0 and #second.log == 0)
 io.write(flavor, " ", version, " account language passed\n")
 
--- Verify the stable instance boundary in the files the player will load.
-for _, kind in ipairs({"party", "raid"}) do
-    AoEKingDB = { language = "enUS" }
-    M.instance, M.instanceType, M.zoom = true, kind, 19
-    local ns, savedViews = login("enUS", "Inside")
+-- Exercise the same manifest, bindings and Lua chunks a player will actually
+-- install. Use neither editor instrumentation nor injected world coordinates.
+for _,kind in ipairs({"party","raid"}) do
+    AoEKingDB = { language = "ptBR" }
+    M.instance,M.instanceType,M.zoom = true,kind,19
+    local ns, savedViews = login("ptBR", "Inside")
     local G = ns.Ground
+    UnitPosition = function() return nil end
+    GetPlayerFacing = function() return nil end
+    C_Map.GetPlayerMapPosition = function() return nil end
+    IsPlayerMoving = function() return false end
+    local cam = G.BaseCamera()
+    cam.pitch,cam.yaw,cam.target = math.rad(58),0,ns.Camera.AimHeight()
+    GetCursorPosition = function() return G.Project(cam,0,0,0) end
+    SlashCmdList.AOEKING("align")
     M.totems[2] = { name=M.spells[8160].name, start=M.time, duration=120, icon=1, id=8160 }
-    M.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "ours", 8160)
+    M.FireEvent("UNIT_SPELLCAST_SUCCEEDED","player","ours",8160)
     M.Advance(0.02)
-    M.Update(AoEKingGround, 0.02)
-    assert(ns.Tracker.PlayerPosition() == nil and not ns.Nav.state.ours and not M.userPin)
-    local edge = G._drawings.e2
-    assert(not edge or edge.hidden or not edge.icon:IsShown())
-    assert(not ns.Instance and not ns.Commands.align and not ns.Commands.anchor)
+    M.Update(AoEKingGround,0.02)
+    assert(ns.Instance.state.source == "local" and G._mode == "instance",G._mode)
+    local edge = assert(G._drawings.e2)
+    assert(not edge.hidden and not edge.fillTexture and savedViews() == 0)
+    M.FireEvent("PLAYER_STARTED_LOOKING")
+    M.Advance(0.02)
+    M.Update(AoEKingGround,0.02)
+    assert(edge.hidden and not M.userPin)
+    M.FireEvent("PLAYER_STOPPED_LOOKING")
+    M.Advance(0.02)
+    M.Update(AoEKingGround,0.02)
+    AoEKing_Binding("align")
+    local old = ns.Tracker.active[2]
+    local expires = old.expires
+    GetCursorPosition = function() return G.Project(cam,6,-2,0) end
+    if kind=="party" then SlashCmdList.AOEKING("anchor 2") else AoEKing_Binding("anchor") end
+    M.Advance(0.02)
+    M.Update(AoEKingGround,0.02)
+    assert(not edge.hidden and not M.userPin and old==ns.Tracker.active[2] and old.expires==expires)
+    assert(math.abs(old.n-6)<0.0001 and math.abs(old.w+2)<0.0001 and savedViews()==0)
     M.FireEvent("PLAYER_LOGOUT")
-    assert(savedViews() == 0 and #ns.log == 0, ns.log[1])
-    io.write(flavor, " ", version, " ", kind, " stable boundary passed\n")
+    assert(not ns.db.keptTotems and #ns.log == 0, ns.log[1])
+    io.write(flavor, " ", version, " ", kind, " edge passed\n")
 end

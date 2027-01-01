@@ -84,9 +84,10 @@ end
 
 local function newClick(id, x, y, t)
     local T = ns.Tracker
-    local c = { id = id, x = x, y = y, t = t, facing = T.Facing(), zoom = ask(GetCameraZoom),
+    local c = { id = id, x = x, y = y, t = t, zoom = ask(GetCameraZoom),
         scale = UIParent:GetEffectiveScale() }
     c.pn, c.pw, c.map = T.PlayerPosition()
+    c.facing = T.Facing()
     return c
 end
 
@@ -102,7 +103,7 @@ function A.Pressed(id, item, macro)
     end
     press.id, press.item, press.t, press.new = id, item, GetTime(), true
     if not (macro == "player" or macro == "cursor") or not ns.db or not ns.db.ground or not ns.db.ground.enabled
-        or (IsInInstance and IsInInstance()) or not (wanted(id) or (not id and hasAimedEffect())) then return end
+        or (ns.Instance.Kind() == "blocked") or not (wanted(id) or (not id and hasAimedEffect())) then return end
     local x, y = cursor()
     local c = newClick(id, x, y, press.t)
     c.count, c.input, c.item = inputs(), macro, item
@@ -137,7 +138,7 @@ function A.OnMouse(button, up)
     if isSecret(button) then return end
     -- A fast click can arrive before the first update with the green targeting cursor.
     if button == "LeftButton" and not up and not A.hand and press.new and wanted(press.id) and ns.db and ns.db.ground.enabled
-        and not (IsInInstance and IsInInstance()) and ask(SpellIsTargeting) then A.Poll() end
+        and not (ns.Instance.Kind() == "blocked") and ask(SpellIsTargeting) then A.Poll() end
     local h = A.hand
     if not h or not h.on then return end
     if button == "RightButton" and not up then h.click = nil return end
@@ -159,12 +160,13 @@ function A.OnMouse(button, up)
             c.lost = "map"
         elseif still and cam.scale == UIParent:GetEffectiveScale()
             and valid(c.facing) and valid(cam.facing) and math.abs(c.facing - cam.facing) <= 0.02
-            and valid(c.zoom) and valid(cam.viewZoom) and math.abs(c.zoom - cam.viewZoom) <= 0.05 then
+            and ((valid(c.zoom) and valid(cam.viewZoom) and math.abs(c.zoom - cam.viewZoom) <= 0.05)
+                or (cam.fixedDistance and not valid(c.zoom) and not valid(cam.viewZoom))) then
             -- The camera defines a direction and a distance, relative to the player AT the click.
             place(c, cam, c.pn, c.pw, "seen")
         end
     end
-    if not c.n and pressed and pressed.n and now - pressed.t <= A.FRESH then return end
+    if not c.n and pressed and pressed.n and pressed.map == c.map and now - pressed.t <= A.FRESH then return end
     h.click = c
 end
 
@@ -230,6 +232,10 @@ local function draw(c)
     local d = ns.AREAS[answer.id]
     A.click = nil
     if not wanted(answer.id) then return end
+    if c.map and c.map < 0 and c.map ~= select(3, ns.Tracker.PlayerPosition()) then
+        result(c, "map")
+        return
+    end
     local duration = d.key == "distract" and A.CONFIRM or d.dur
     if d.flies and d.flies > 0 then duration = duration + (c.far or 0) / d.flies end -- it blows up only when it lands
     local expires = answer.what == "channel" and answer.ends or answer.t + duration
@@ -296,7 +302,7 @@ end
 function A.Answered(id, what, cast)
     local T, now = ns.Tracker, GetTime()
     local d = ns.AREAS[id]
-    if not ns.db.ground.enabled or (IsInInstance and IsInInstance()) then return end
+    if not ns.db.ground.enabled or (ns.Instance.Kind() == "blocked") then return end
     if isSecret(cast) then cast = nil end
     if retired(id, cast, now) then return true end
     if d and d.channel and what == "done" then what = "channel" end
@@ -448,6 +454,7 @@ end
 function A.Camera(base, map)
     local now = GetTime()
     if A.hand and A.hand.on then
+        cam.fixedDistance = nil
         for k, v in pairs(base) do cam[k] = v end
         if not map then map = select(3, ns.Tracker.PlayerPosition()) end
         cam.map, cam.viewZoom, cam.facing = map, ask(GetCameraZoom), ns.Tracker.Facing()
@@ -467,6 +474,12 @@ function A.Wants()
     if A.hand then return A.hand.on end
     local c = A.click
     return c ~= nil and not c.lost and waiting(c, GetTime())
+end
+
+function A.ForgetCamera()
+    cam.t = -1e9
+    if A.hand then A.hand.click = nil end
+    if A.click and not A.click.n then A.click.lost = "moved" end
 end
 
 function A.Reset()

@@ -128,7 +128,7 @@ local function petFar()
     if not heals or not ask(UnitExists, "pet") or ask(UnitIsDead, "pet") or resting() then return nil end
     local heal = knows(heals)
     local n, w, map = ns.Tracker.PlayerPosition()
-    if n then
+    if n and not ns.Instance.Kind() then
         local ok, pn, pw, _, pmap = pcall(UnitPosition, "pet")
         if ok and coordinate(pn) and coordinate(pw) and not secret(pmap) and pmap == map then
             local far = math.sqrt((pn - n) ^ 2 + (pw - w) ^ 2)

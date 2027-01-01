@@ -85,7 +85,18 @@ function Frame:SetWidth(w) self._w = w end
 function Frame:SetHeight(h) self._h = h end
 function Frame:GetWidth() return self._w end
 function Frame:GetHeight() return self._h end
-function Frame:SetPoint(...) table.insert(self._points, { ... }) self._lastPoint = { ... } end
+function Frame:SetPoint(...)
+    local p = { ... }
+    self._lastPoint = p
+    if p[2] and p[2] == M.navFrame then
+        if M.navAnchorError then error(M.navAnchorError, 0) end
+        M.hung = self
+    end
+    for i, old in ipairs(self._points) do
+        if old[1] == p[1] then self._points[i] = p return end -- a point set again replaces the old one
+    end
+    table.insert(self._points, p)
+end
 function Frame:ClearAllPoints() self._points = {} end
 function Frame:SetAllPoints() self._points = { { "ALL" } } end
 function Frame:GetPoint() local p = self._points[1] or { "CENTER", nil, "CENTER", 0, 0 } return p[1], p[2], p[3], p[4], p[5] end
@@ -106,7 +117,11 @@ function Frame:GetAlpha() return self._alpha or 1 end
 function Frame:SetVertexColor(r, g, b, a) self._color = { r, g, b, a } end
 function Frame:SetColorTexture(r, g, b, a) self._color = { r, g, b, a } end
 function Frame:SetRotation(r) self._rotation = r end
-function Frame:RegisterEvent(e) self._events[e] = true end
+function Frame:RegisterEvent(e)
+    if M.refusedEvent == e then return false end
+    self._events[e] = true
+    return true
+end
 function Frame:RegisterUnitEvent(e) self._events[e] = true end
 function Frame:UnregisterEvent(e) self._events[e] = nil end
 function Frame:SetMinMaxValues(a, b) self._min, self._max = a, b end
@@ -151,6 +166,7 @@ function M.Install()
         M.cvars[k] = tostring(v)
     end
     G.GetCameraZoom = function() return M.zoom end
+    G.IsPlayerMoving, G.GetUnitSpeed = nil, nil
     G.UnitName = function(u) if u == "player" then return "Muumuu" end return M.names[u] end
     G.UnitIsOwnerOrControllerOfUnit = function(_, u) return M.owners[u] end
     G.UnitGUID = function(u) return M.guids[u] end
@@ -178,6 +194,7 @@ function M.Install()
     M.navSetCount = 0
     G.C_Map = G.C_Map or {}
     G.UiMapPoint = { CreateFromCoordinates = function(id, x, y) return { uiMapID = id, position = { x = x, y = y } } end }
+    G.C_Map.CanSetUserWaypointOnMap = function() return M.navOn end
     G.C_Map.GetBestMapForUnit = function() return 1415 end
     G.C_Map.GetPlayerMapPosition = function()
         local p = M.positions.player
@@ -213,6 +230,8 @@ function M.Install()
     G.IsMouseButtonDown = function(b) return M.mouse[b] == true end
     -- the game's camera/movement functions that key bindings call in Lua (Forever: all 42 can be hooked)
     for _, name in ipairs({ "CameraOrSelectOrMoveStart", "CameraOrSelectOrMoveStop", "TurnOrActionStart",
+        "MoveForwardStart", "MoveForwardStop", "MoveBackwardStart", "MoveBackwardStop",
+        "StrafeLeftStart", "StrafeLeftStop", "StrafeRightStart", "StrafeRightStop",
         "TurnOrActionStop", "MouselookStart", "MouselookStop", "CameraZoomIn", "CameraZoomOut",
         "MoveViewLeftStart", "MoveViewLeftStop", "MoveViewRightStart", "MoveViewRightStop", "MoveViewUpStart",
         "MoveViewUpStop", "MoveViewDownStart", "MoveViewDownStop", "MoveViewInStart", "MoveViewInStop",
@@ -363,6 +382,23 @@ function M.NewPlate(unit, name, x, y, mine)
 end
 
 function M.Advance(seconds) M.time = M.time + seconds end
+
+-- The game's work between the addons and the picture: a frame that reaches to the marker changes its size with
+-- it, and is told. Returns true when somebody was.
+function M.Layout()
+    local f, from, to = M.hung, nil, nil
+    for _, p in ipairs(f and f._points or {}) do
+        if p[2] == M.navFrame then to = p elseif p[1] == "BOTTOMLEFT" then from = p end
+    end
+    if not (from and to) then return false end
+    local k = M.navFrame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local w, h = M.navFrame._cx * k - from[4], M.navFrame._cy * k - from[5]
+    if w == f._w and h == f._h then return false end
+    f._w, f._h = w, h
+    local told = f._scripts.OnSizeChanged
+    if told then told(f, w, h) end
+    return told ~= nil
+end
 
 function M.Load(folder, files)
     local ns = {}

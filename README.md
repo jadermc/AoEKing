@@ -1,4 +1,4 @@
-# AoE King — World of Warcraft: Forever (v1.1.1.0)
+# AoE King — World of Warcraft: Forever (v1.1.2.0)
 
 ![AoE King: Welcome, travelers, join me by my campfire](docs/images/cover-welcome.jpg)
 
@@ -8,15 +8,15 @@ Created by **GiantCrab** for **World of Warcraft: Forever** (`1.60.1`, `Interfac
 
 **AoE King** paints the estimated reach of your area abilities on the ground (only on your screen), class by class, with live countdown timers, party-in-range counters and names, an optional top-down radar, cleansing alerts, and an experimental visual filter.
 
-**New in 1.1.1.0** — Circles stay round when you move close to the edge. The addon draws shorter segments where the curve needs them and skips arcs outside the screen. [Read the release notes](release/curseforge-changelog.md).
+**New in 1.1.2.0** — Ground circles follow sudden camera moves more closely, and your own circles can now appear in dungeons and raids (experimental). [Read the release notes](release/curseforge-changelog.md).
 
-> **Open-world limit:** Blizzard hides player positions inside dungeons, raids, battlegrounds, and arenas, so ground circles work in the open world only and hide automatically inside instances (with a short one-time chat notice). The experimental visual filter also works in dungeons.
+> **Dungeons and raids are experimental:** Blizzard limits position data inside instances. Your own circles are estimated on level ground there, may need `/aoe align`, and hide when tracking is lost. Ground circles stay off in battlegrounds, arenas and scenarios. The experimental visual filter also works in dungeons.
 
 ---
 
 ## Download & Automatic Updates
 
-AoE King **1.1.1.0** is sent to all three channels in one release. Each platform controls when its download becomes available.
+AoE King **1.1.2.0** is sent to all three channels in one release. Each platform controls when its download becomes available.
 
 - **Wago Addons (Wago App & instant download):** https://addons.wago.io/addons/aoeking
 - **CurseForge (CurseForge App):** https://www.curseforge.com/wow/addons/aoe-king *(Project ID `1898497`)*
@@ -42,12 +42,14 @@ Type `/aoe` (or `/aoeking`) in chat for the full command list:
 - `/aoe clear` — clear tracked totems
 - `/aoe radar`, `/aoe lock`, `/aoe unlock` — toggle or position the optional top-down radar
 - `/aoe export`, `/aoe import` — export or import a character profile
+- `/aoe align` — align the camera in a dungeon or raid (`/aoe align 2` starts a two-point measurement near a wall)
+- `/aoe anchor [1-4]` — recover a lost totem circle in a dungeon or raid
 - `/aoe diag` — open a privacy-safe diagnostic report with your version, ready for **Ctrl+C**
 - `/aoe reset` — restore defaults (asks for confirmation)
 
 ---
 
-## What's Included in 1.1.1.0
+## What's Included in 1.1.2.0
 
 | Class | On from the start | Optional |
 |---|---|---|

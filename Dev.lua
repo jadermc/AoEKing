@@ -1272,6 +1272,7 @@ local function status()
 end
 
 D.commands = {
+    record = function(rest) ns.RecorderModule.Command(rest) end,
     test = function()
         local L = ns.L
         local ok, isOn = ns.Tracker.ToggleTest()
@@ -1285,12 +1286,6 @@ D.commands = {
         local list = ns.Ground.Describe()
         ns.Notify(string.format(ns.L.PLATES_SEEN, #list))
         for _, line in ipairs(list) do print("  " .. line) end
-    end,
-    record = function(rest)
-        local R = ns.RecorderModule
-        if rest == "clear" then R.Clear()
-        elseif rest == "stop" or (rest == "" and R.Active()) then R.Stop("command")
-        else R.Start(rest) end
     end,
     radius = radius,
     -- developer tools (removed for the beta): save the recordings to disk = /reload
