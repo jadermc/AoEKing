@@ -75,7 +75,7 @@ First public version since 1.0.0. It holds the unpublished 1.1.0 and 1.1.1-beta1
 
 ## 0.5.0-beta19 - 2026-12-25 (local field test, not uploaded)
 
-- Restored the full-size settings window (`1048×736`, `216` sidebar, full Welcome campfire art `736×414` and large filter button `576×88`) per owner preference, keeping saved screen position across sessions, optional window scale (`75%`/`85%`/`100%`/`110%`, defaulting to `100%`), hidden developer tools, and all beta18 improvements.
+- Restored the full-size settings window (`1048×736`, `216` sidebar, full Welcome campfire art `736×414` and large filter button `576×88`), keeping saved screen position across sessions, optional window scale (`75%`/`85%`/`100%`/`110%`, defaulting to `100%`), hidden developer tools, and all beta18 improvements.
 
 ## 0.5.0-beta18 - 2026-12-25 (local field test, not uploaded)
 
@@ -114,7 +114,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 
 ## 0.5.0-beta15 - 2026-12-23 (local field test)
 
-- Retune the filter's light on three new night clips from the owner that switch the reference filter off and on. More gamma and less contrast at every strength, Brightness is no longer lowered, the night tint is close to white instead of yellow, and 10x has a higher glow floor (0.65 to 0.80).
+- Retune the filter's light on three new night clips that switch the reference filter off and on. More gamma and less contrast at every strength, Brightness is no longer lowered, the night tint is close to white instead of yellow, and 10x has a higher glow floor (0.65 to 0.80).
 - The new values come from a simulation on the clips, not from the game. Lamp halos, wet reflections and light bouncing on the ground cannot be copied by an addon.
 
 ## 0.5.0-beta14 - 2026-12-23 (local field test)
@@ -125,22 +125,22 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 
 ## 0.5.0-beta13 - 2026-12-23 (local field test)
 
-- Use the owner's official logo. The ring and crown, without letters, are the icon in the addon list, on the minimap button and in the settings window. New file: `Media/logo.tga` (`tools/make_logo.py`). `release/logo-400.png` is the owner's 400 by 400 file, unchanged.
+- Use the official logo. The ring and crown, without letters, are the icon in the addon list, on the minimap button and in the settings window. New file: `Media/logo.tga` (`tools/make_logo.py`). `release/logo-400.png` is the 400 by 400 original, unchanged.
 
 ## 0.5.0-beta12 - 2026-12-23 (local field test)
 
-- Replace the normal Welcome pictures (filter off and on) with the owner's new ones, with clean tents. They take over from the Christmas pictures by themselves on January 1, 2027. Changed files: `Media/campfire.tga` and `Media/campfire-lit.tga`.
+- Replace the normal Welcome pictures (filter off and on) with new ones, with clean tents. They take over from the Christmas pictures by themselves on January 1, 2027. Changed files: `Media/campfire.tga` and `Media/campfire-lit.tga`.
 
 ## 0.5.0-beta11 - 2026-12-23 (local field test)
 
-- Fix the circles that slid away while the camera turned with the right mouse button. The owner's one-minute recording with beta10 (33 pictures a second) shows what is late in the game: only the reading of the map marker is one picture old. The character's position and facing already belong to the picture being drawn. The tracker treated all three as old.
+- Fix the circles that slid away while the camera turned with the right mouse button. My one-minute recording with beta10 (33 pictures a second) shows what is late in the game: only the reading of the map marker is one picture old. The character's position and facing already belong to the picture being drawn. The tracker treated all three as old.
 - With the right button held, take the turn of the camera from the character's facing, also in the first picture of a sudden turn. The same goes for turning with the keys while the camera follows.
 - Follow the mouse wheel for the picture being drawn.
 - Correct the timing in the test world and add six tests at 33 pictures a second.
 
 ## 0.5.0-beta10 - 2026-12-23 (local field test)
 
-- Show the owner's Christmas pictures on Welcome, with the filter off and on, and Christmas tab icons until December 31, 2026 on the computer's clock. The normal art returns by itself. New files: `Media/campfire-xmas.tga`, `Media/campfire-lit-xmas.tga` and ten `Media/icon-*-xmas.tga`.
+- Show Christmas pictures on Welcome, with the filter off and on, and Christmas tab icons until December 31, 2026 on the computer's clock. The normal art returns by itself. New files: `Media/campfire-xmas.tga`, `Media/campfire-lit-xmas.tga` and ten `Media/icon-*-xmas.tga`.
 - Open only the Shaman tab among the classes. Mage and Hunter join the "coming soon" list and have no page, also from `/aoe config mage`.
 - During the season the "coming soon" icons are dimmed instead of gray.
 - Add `tools/make_xmas_art.py` and `tools/make_icons_xmas.py`.
@@ -247,20 +247,20 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 - The technical options (map pin, radar, profile, recording) open from the gear next to the close button;
   clicking the gear again goes back to the tab you were on. Old names (/aoe config totems) still work.
 
-## 0.4.28 – 2026-12-13 (developer build, tested live in the owner's game)
+## 0.4.28 – 2026-12-13 (developer build, tested live in my game)
 ### The camera from the navigation marker, with a still pin ("micro marker")
 - The marker now visits 7 points within 1.5 yd of one of your totems. On the minimap the pin moves about one
   pixel (3 yd), and only while the camera moves; a still camera parks it. Each reading is a different exact
   ground point, so the whole camera is fitted: turn, tilt, real distance (walls, trees) and aim height.
 - Live check (new `/aoe pin edge 20`): now and then the marker goes to a point ON the area's edge, 20 yd away,
   and the game's own screen position is compared with the drawn circle. That reading is never used in the fit.
-  Results in the owner's game (Un'Goro, zoom 39): still camera 0.06-0.3 px; slow orbit 1-3 px while dragging;
+  Results in my game (Un'Goro, zoom 39): still camera 0.06-0.3 px; slow orbit 1-3 px while dragging;
   mouse-wheel zoom 1-2.5 px for half a second; reading noise 0.01 px.
 - Camera moving by itself (the game easing it back out after a tree): a distance rate is fitted on the short
   window, and the long still window is used only while nothing moved. Live: 10 px for half a second (was 23 px
   for a second and a half).
 ### Fixed
-- The circle shook while the camera drifted slowly (the owner's 12:04 video, measured frame by frame against the
+- The circle shook while the camera drifted slowly (my 12:04 video, measured frame by frame against the
   ground: it stood still, then jumped). The parked marker point sits next to the camera's pivot, where a turn
   barely moves it, so its 0.75 px tolerance let the circle's edge drift up to 30 px before anything moved.
   The tolerance now follows the lever (0.5 px at the edge) and the readings' noise, a slowly drifting camera
@@ -270,7 +270,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   login if the same totem is still up (same slot and start time).
 - In nav mode the totems' names and bars came back every frame (the drawing gave the plate's look back right
   after hiding it). They stay hidden now, and come back when the area goes.
-- A camera hold whose "Stop" never comes (the owner's mouse wheel calls MoveViewOutStart only) counted as camera
+- A camera hold whose "Stop" never comes (my mouse wheel calls MoveViewOutStart only) counted as camera
   input forever. Mouse buttons are now asked directly; a view key counts for 1 s.
 - After a parked camera moved, one point next to the camera's pivot was solved alone (up to 80 px off). The
   last camera is held for the 2-3 frames until there are 3 new points.
@@ -279,7 +279,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   `/aoe pin micro <yd>|on|off`, `/aoe pin why` (why nothing is drawn).
 
 ## 0.4.19 - 0.4.27 – 2026-12-13 (developer builds, summary)
-- 0.4.19-0.4.21: probes and recordings of the tracker in the owner's game.
+- 0.4.19-0.4.21: probes and recordings of the tracker in my game.
 - 0.4.22-0.4.25: the area drawn on the totem's own nameplate (disc + ring in a neutral color, totem icon framed
   in the element's color), names and bars of the totem plates hidden.
 - 0.4.23: still pin on one totem (navAnchor "fixed"), camera from that one point.
@@ -313,7 +313,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   Forever, so the navigation marker stays the method.
 
 ## 0.4.16 – 2026-12-12
-### Fixed (the owner's 0.4.15 test, Temple of Zin-Malor, and a minimap video)
+### Fixed (my 0.4.15 test, Temple of Zin-Malor, and a minimap video)
 - My totems are now drawn where their ground is whenever the camera comes from the marker. Until now, a totem
   whose nameplate was on screen was hung on that nameplate, placed with a guessed plate height (2.5 yd for every
   totem). The real height is unknown and cannot be measured on Forever, so the circle sat off by about 40 px per
@@ -363,7 +363,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 
 ## 0.4.14 – 2026-12-12
 ### Changed – camera tracker measured in the real client
-- `/aoe probe` in the owner's client (Azshara, 103 fps, 854 readings): the marker shows a moved waypoint one frame
+- `/aoe probe` in my client (Azshara, 103 fps, 854 readings): the marker shows a moved waypoint one frame
   later but with the CURRENT frame's camera; the camera model fits to 0.92 px over 298 points; field of view
   0.598 x cameraFov; the camera aims 2.25 yd above a Tauren's feet (the addon used 1.8 for everybody).
   Replayed on the same readings, the old one-point solve was 52 px median / 220–470 px worst on a 20 yd circle.
@@ -382,7 +382,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 ## 0.4.13 – 2026-12-12 (measurement build)
 ### Changed
 - Outline: thin lines of a fixed 1.5 px along the projected circle (Line objects), instead of a stretched
-  ring texture that got thick on big areas (owner, 18:18). Verified: every segment end lies on the true circle
+  ring texture that got thick on big areas (18:18). Verified: every segment end lies on the true circle
   (< 0.05 yd) in the simulator.
 ### Added
 - `/aoe probe` (developer measurement, ~36 s, out of combat, stand still): the addon moves the camera by itself
@@ -391,9 +391,9 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   fit the real camera from it: marker lag, field of view factor, camera aim height, real distance (walls and
   roofs) and the motion every frame. The camera goes back to where it was (saved view 5).
 
-## 0.4.12 – 2026-12-12 (test build for the owner)
+## 0.4.12 – 2026-12-12 (local test build)
 ### Changed
-- New settings window (layout B chosen by the owner): side menu with 3 tabs – General (master switch with a live
+- New settings window (layout B): side menu with 3 tabs – General (master switch with a live
   status line, fill, outline, icon, time, party, element colors), Totems (color AND size of each totem;
   right click on a color goes back to the element color) and Advanced (experimental, drawing, radar,
   profile, recording; scrolls). 3 themes picked at the bottom of the menu, saved in the profile:
@@ -409,7 +409,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   bounds within 5 yd the measured size replaces the Classic table value when they differ by 3 yd or more.
   A size set by hand is never changed. Slow pulses or a lingering buff never give a wrong size.
 - Per-totem colors (`totemColors`, exported with the profile).
-### Removed (owner's request)
+### Removed
 - The circle around you (`/aoe self`, its key binding and settings).
 - Manual marks (`/aoe mark`, `/aoe unmark`, "Mark here", key bindings, settings).
 - The calibration assistant (`/aoe calibrate`) and the old calibration knobs in the window.
@@ -419,7 +419,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 
 ## 0.4.11 – 2026-12-12
 ### Fixed
-- The circle could suddenly change its angle (owner, 11:06): when the navigation marker was lost for a moment
+- The circle could suddenly change its angle (11:06): when the navigation marker was lost for a moment
   (moved back to the middle of the view, combat, world map), the shape fell back to the tilt SETTING.
   Now a loss of up to 0.35 s is bridged with the last real camera, even while dragging, and longer losses
   use the last real camera (pitch and its angle to your facing) instead of the setting.
@@ -444,7 +444,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 ## 0.4.9 – 2026-12-12
 ### Fixed
 - Far totems' circles were far too small: 0.4.8 used the saved-view camera distance even when it was
-  a stale value (26–39 yd) while the real camera was ~10–17 yd away (the owner's video, 09:36).
+  a stale value (26–39 yd) while the real camera was ~10–17 yd away (my video, 09:36).
   Saved-view values are now used only after they are seen changing; until then GetCameraZoom and
   the tilt setting are used.
 ### Changed
@@ -498,7 +498,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 ## 0.4.2 – 2026-12-12
 ### Fixed (the real cause)
 - On Forever the game refuses to measure nameplates: `NamePlate:GetCenter()` raises "Can't measure
-  restricted regions" (found in the owner's error log). The update stopped mid-frame and the areas
+  restricted regions" (found in my error log). The update stopped mid-frame and the areas
   stayed where they were on the screen, so they followed the camera.
 - Each area now lives in a box that is a child of its totem's nameplate (allowed): the game moves it
   with the totem. Measuring is tried once per plate under pcall and used only if the game allows it.
