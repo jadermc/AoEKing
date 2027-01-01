@@ -55,6 +55,14 @@ Free addon for **WoW Forever** by **GiantCrab**. All nine classes. Only you see 
 
 Optional means off until you turn it on.
 
+![A troll Mage seen from behind casts Blizzard inside a golden circle in front of the Dark Portal](docs/images/troll-dark-portal.jpg)
+
+*Blizzard at the Dark Portal, kept inside the edge. (Artistic illustration, not a screenshot. The in-game look will differ.)*
+
+![A dwarf throws a grenade towards a golden circle on the cobblestones of Goldshire](docs/images/dwarf-goldshire.jpg)
+
+*Grenade out in Goldshire, and you can see where it lands. (Artistic illustration, not a screenshot. The in-game look will differ.)*
+
 ## New in 1.1.2.0
 
 - Circles follow sudden camera moves more closely, with smaller jumps after a quick nudge or a hard stop.
