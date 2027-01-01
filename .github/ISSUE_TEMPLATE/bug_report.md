@@ -10,7 +10,7 @@ labels: bug
 - **WoW Forever build**:
 - **Class**:
 - **Game language and addon language**:
-- **Location** (open world, dungeon, raid or battleground):
+- **Location** (zone or city):
 
 ### What happened?
 Describe clearly what went wrong and what you expected to see.

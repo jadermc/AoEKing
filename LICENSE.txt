@@ -1,5 +1,5 @@
 AoE King – World of Warcraft: Forever addon
-Copyright (c) 2026 Muumuuhummuh Bonebreaker. All rights reserved.
+Copyright (c) 2026 GiantCrab. All rights reserved.
 
 This addon is free to download and use from its official CurseForge, Wago Addons, and GitHub Releases pages, and through third-party addon managers authorized by those platforms.
 You may not copy, modify, redistribute, re-upload or sell this addon or any

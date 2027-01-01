@@ -1,121 +1,143 @@
-# AoE King — World of Warcraft: Forever (v1.1.2.0)
+# AoE King
 
-![AoE King: Welcome, travelers, join me by my campfire](docs/images/cover-welcome.jpg)
+**Your Blizzard covers the whole pack. You swear it does.**
 
-*Welcome, travelers, join me by my campfire.*
+AoE King draws the edge of your area abilities on the ground. Now you can check.
 
-Created by **GiantCrab** for **World of Warcraft: Forever** (`1.60.1`, `Interface: 16001`).
+Free addon for **WoW Forever** by **GiantCrab**. All nine classes. Only you see the circles. Type `/aoe` in chat to start, or click the crown on the minimap.
 
-**AoE King** paints the estimated reach of your area abilities on the ground (only on your screen), class by class, with live countdown timers, party-in-range counters and names, an optional top-down radar, cleansing alerts, and an experimental visual filter.
+![Campfire illustration with the words: Welcome, travelers, join me by my campfire](docs/images/cover-welcome.jpg)
 
-**New in 1.1.2.0** — Ground circles follow sudden camera moves more closely, and your own circles can now appear in dungeons and raids (experimental). [Read the release notes](release/curseforge-changelog.md).
+*Welcome, travelers, join me by my campfire. (Illustration, not a screenshot.)*
 
-> **Dungeons and raids are experimental:** Blizzard limits position data inside instances. Your own circles are estimated on level ground there, may need `/aoe align`, and hide when tracking is lost. Ground circles stay off in battlegrounds, arenas and scenarios. The experimental visual filter also works in dungeons.
+[Install](#install) · [Your class](#what-your-class-gets) · [Commands](#commands) · [Good to know](#good-to-know) · [Report a bug](#found-a-bug)
 
----
+## You know these moments
 
-## Download & Automatic Updates
+- **The melee standing one step outside Windfury.** Your totems get a circle, and you get the names of who is outside. Still a skill issue, but now a visible one.
+- **"Where did I put that Blizzard?"** The game's green circle goes away when you cast. This one stays, with the time left.
+- **The trap nobody saw.** Dashed outline while it waits, solid when the game says it went off. Your tank still can't see it, so call it out.
+- **The Battle Shout for an audience of one.** A short line tells you who is too far away.
 
-AoE King **1.1.2.0** is sent to all three channels in one release. Each platform controls when its download becomes available.
+![Two totems on the ground, each with its icon, timer and circle edge](docs/images/totem-circles.jpg)
 
-- **Wago Addons (Wago App & instant download):** https://addons.wago.io/addons/aoeking
-- **CurseForge (CurseForge App):** https://www.curseforge.com/wow/addons/aoe-king *(Project ID `1898497`)*
-- **GitHub Releases & WowUp:** https://github.com/jadermc/AoEKing/releases *(includes `release.json` for WowUp auto-updates — in WowUp, click **Install from URL** and paste `https://github.com/jadermc/AoEKing`)*
+*Real in-game capture: two totems with their timers. The edges are thin on purpose: you still need to see the floor.*
 
-### Manual installation
+## What you get
 
-1. Close World of Warcraft before updating (do not overwrite an older `AoEKing` folder in place).
-2. Download the latest `AoEKing-*.zip` from **Wago Addons**, **CurseForge**, or **GitHub Releases**.
-3. Extract the `AoEKing` folder into:
-   `World of Warcraft\_forever_\Interface\AddOns\`
-   so that `AddOns\AoEKing\AoEKing.toc` exists.
-4. Log in, read the first-run notice, and open settings with `/aoe config` or by left-clicking the minimap button.
+- **Circles on the ground.** Only the edge is drawn, the inside stays clear. Pick your colors and one of four edge strengths.
+- **Time left in the middle.** Totems can also show their icon and how many of your group are inside.
+- **A cleansing warning for Shamans.** When the game reveals a fear, poison or disease, it suggests Tremor, Poison Cleansing or Disease Cleansing Totem. Sound starts off.
+- **A check before the pull** (optional). Hunters get a reminder for a missing aspect, low ammo or an unhappy pet. Mages get one for missing armor, mana gem, water or food.
+- **Things that go boom** (optional). 35 kinds of dynamite, bombs, grenades and the like, for every class.
+- **A top-down radar** (optional), if you like your circles on a small map too.
+- **Your style.** Three themes (Forever, Dark, Caverns of Time), window scale from 75% to 110%, and profiles you can copy to another character.
+- **Six languages.** English, Deutsch, Français, Русский, Português (Brasil) and Español.
 
----
+![Four thin circle edges in different colors around a character](docs/images/four-circles.jpg)
 
-## Commands
+*Real in-game capture: four circles at once. The yellow diamond is the map waypoint the addon borrows.*
 
-Type `/aoe` (or `/aoeking`) in chat for the full command list:
-
-- `/aoe config [tab]` — open settings (e.g. `/aoe config mage`)
-- `/aoe ground` — toggle ground circles on/off
-- `/aoe clear` — clear tracked totems
-- `/aoe radar`, `/aoe lock`, `/aoe unlock` — toggle or position the optional top-down radar
-- `/aoe export`, `/aoe import` — export or import a character profile
-- `/aoe align` — align the camera in a dungeon or raid (`/aoe align 2` starts a two-point measurement near a wall)
-- `/aoe anchor [1-4]` — recover a lost totem circle in a dungeon or raid
-- `/aoe diag` — open a privacy-safe diagnostic report with your version, ready for **Ctrl+C**
-- `/aoe reset` — restore defaults (asks for confirmation)
-
----
-
-## What's Included in 1.1.2.0
+## What your class gets
 
 | Class | On from the start | Optional |
 |---|---|---|
-| **Shaman** | Every totem, names of who is outside | Fire Nova around the fire totem |
+| **Shaman** | Every totem with an area, names of who is outside, cleansing warning | Fire Nova around the fire totem |
 | **Paladin** | Consecration | Edge of your aura, names of who is out of it |
-| **Hunter** | Explosive Trap | Frost Trap, Volley, Flare, Freezing and Immolation Trap timers, pet too far, aspect and aura reach, check before the pull |
+| **Hunter** | Explosive Trap | Frost Trap, Volley, Flare, Freezing and Immolation Trap timers, pet too far, names of who is out of your aspect or aura, check before the pull |
 | **Mage** | Blizzard | Flamestrike, check before the pull |
 | **Warlock** | Rain of Fire | Inferno, pet too far |
-| **Druid** | Hurricane | Reach of Moonkin Aura, Tranquility and Wild Growth |
-| **Priest** | Reach of Prayer of Healing | |
+| **Druid** | Hurricane | Names of who is out of Moonkin Aura, Tranquility or Wild Growth |
+| **Priest** | Names of who is out of Prayer of Healing (a line of text, no circle) | |
 | **Rogue** | Distract | |
-| **Warrior** | Reach of Battle Shout | |
+| **Warrior** | Names of who is out of Battle Shout (a line of text, no circle) | |
 | **Misc.** (every class) | | 35 kinds of dynamite, bombs, grenades and the like |
 
-Optional features stay off until you turn them on.
+Optional means off until you turn it on.
 
-- **Ground Circles:** Live 3D projection of each active totem or area with your colors, four edge strengths (Light, Medium, High, Very High), icon, and remaining timer. Only the edge is drawn, the ground inside stays clear.
-- **Aimed Spells & Thrown Items:** Aim with the game's green circle. The addon's circle goes where you let go of the mouse button, the same spot the game uses. It is estimated on level ground.
-- **Reach Notices:** One movable line with who is out of reach of your aura, shout or group heal, when your pet is too far, and what is missing before the pull (Hunter and Mage).
-- **Automatic Spell-ID Range Detection:** Reads spell radii dynamically from live spell tooltips by Spell ID across all 6 supported languages (`enUS`, `ptBR`, `deDE`, `esES`/`esMX`, `frFR`, `ruRU`), including automatic handling of swapped tooltip numbers on Strength of Earth and Grace of Air.
-- **Accurate Camera & Waypoint Tracking:** Follows camera turns, tilts, zoom, running, jumping, and `Totemic Call`. While you aim or have an area up, it keeps the map waypoint a few yards in front of you. Your personal pin and nameplate settings are restored automatically.
-- **Cleansing Advisor:** Movable visual/audio reminder suggesting Tremor, Poison Cleansing, or Disease Cleansing Totem when a dispellable effect is detected.
-- **Experimental Visual Filter:** Try **DO NOT CLICK HERE (experimental)** on the Welcome tab for `2x`, `5x`, `8x`, and `10x` visual presets (works in the open world and dungeons outside combat, and restores your graphics CVars cleanly on exit).
-- **Full-Size Settings Window (`1048×736`) with Scale & Themes:** Remembers its position, offers `75%`–`110%` scale, 3 themes, and instant switching across 6 languages.
-- **Lightweight & Privacy First:** a download of about 0.8 MB, zero data leaves your PC, no recordings, and no other players' names are stored.
-- **Public Addon API Only:** Uses only the game's public addon functions. Blizzard may change or disable them at any time.
+## New in 1.1.2.0
 
----
+- Circles follow sudden camera moves more closely, with smaller jumps after a quick nudge or a hard stop.
+- The addon asks the game to fade the map waypoint diamond for a moment when you change zones.
+- Slash commands are the same English words in every language.
 
-## Screenshots
+## Install
 
-| Fire Totem ground circle (red desert) | Earth Totem ground circle (open grass) |
+You need WoW Forever (game version `1.60.1`, interface `16001`). No other addons. The download is about 0.8 MB.
+
+| Where | How |
 |---|---|
-| ![Fire Totem ground circle](https://media.forgecdn.net/attachments/2474/616/screenshot-fire-totem-jpg.jpg) | ![Earth Totem ground circle](https://media.forgecdn.net/attachments/2474/617/screenshot-earth-totem-jpg.jpg) |
+| **[CurseForge](https://www.curseforge.com/wow/addons/aoe-king)** | Search for **AoE King** in the CurseForge app and click **Install** |
+| **[Wago Addons](https://addons.wago.io/addons/aoeking)** | Install with the Wago App or download the ZIP |
+| **WowUp** | Click **Install from URL** and paste `https://github.com/jadermc/AoEKing` |
+| **[GitHub Releases](https://github.com/jadermc/AoEKing/releases)** | Download the latest `AoEKing-*.zip` and install it by hand |
 
-*These images use edited game footage. The interface was removed and the scenery retouched.*
+**By hand:**
 
----
+1. Close the game. If you are updating, move the old `AoEKing` folder out of `AddOns` first.
+2. Extract the ZIP into `World of Warcraft\_forever_\Interface\AddOns\`.
+3. Check that `AddOns\AoEKing\AoEKing.toc` is there.
+4. Log in, pick your language, and cast an area ability on open ground. Warriors and Priests get no circle, but a line with names when someone is out of reach.
 
-## DO NOT CLICK HERE (The Purple Campfire)
+## Commands
 
-Click **DO NOT CLICK HERE (experimental)** on the Welcome tab out of combat (open world or dungeons) and the purple campfire roars up with **2x**, **5x**, **8x**, and **10x** visual presets built from your game's own graphics settings. Click again to switch it off and restore your previous CVars cleanly.
+| Command | What it does |
+|---|---|
+| `/aoe` | Shows the commands in chat (`/aoeking` works too) |
+| `/aoe config [tab]` | Opens the settings, for example `/aoe config mage` |
+| `/aoe ground` | Ground circles on or off |
+| `/aoe clear` | Clears your tracked totems and areas |
+| `/aoe radar` | Radar on or off |
+| `/aoe unlock`, `/aoe lock` | Move the radar, then lock it in place |
+| `/aoe export`, `/aoe import` | Copy or paste a profile |
+| `/aoe diag` | Opens a report for bug fixing, ready for **Ctrl+C** |
+| `/aoe reset` | Restores the defaults (it asks first) |
 
-![Campfire illustration with the experimental filter on](docs/images/cover-welcome-lit.jpg)
+On the minimap button, left-click opens the settings and right-click turns the circles on or off.
 
-*The Welcome tab shows this campfire illustration when the visual filter is active.*
+## 🔥 DO NOT CLICK HERE
 
----
+There is a big button on the Welcome page. It says **DO NOT CLICK HERE (experimental)**. We both know what happens next.
 
-## Reporting Bugs & Suggesting Ideas
+Do it out of combat and the campfire turns purple, with four strengths of a visual filter: **2x**, **5x**, **8x** and **10x**. It is built from the game's own graphics settings. Click again and your old settings come back.
 
-- Open an issue using the [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md).
-- Inside the game, click **Copy diagnostic** (or run `/aoe diag`) to copy a privacy-safe report with version, settings, and error logs — no character names, other players' names, or coordinates.
+It can cost FPS, and 10x is the hungriest. It also ends when you reload or log out, and it is not available everywhere. The button did say not to.
 
----
+![Illustration of the campfire burning purple](docs/images/cover-welcome-lit.jpg)
 
-## Buy the Shaman a Coffee
+*The purple campfire from the Welcome page. (Illustration, not a screenshot of the filter.)*
 
-![Shaman and traveler by the campfire with coffee](https://media.forgecdn.net/attachments/2474/696/coffee-small-gif.gif)
+## Good to know
 
-**There is always a seat for you by this fire.** Every feature of AoE King is free for everyone. If the circles helped your group or the purple fire made you grin, you can support future updates on **[Buy Me a Coffee](https://buymeacoffee.com/giantcrab)**.
+- **Circles are estimates.** Use them as a guide, not as a ruler. Slopes, walls that push the camera in and moving a totem after you place it can put them off. Most aimed spells have only been tested in simulation, so tell me if one looks wrong.
+- **Made for the open world.** Level ground works best, above all for spells you aim.
+- **Casting on the run** can leave a circle a yard or two off. A very fast camera turn can shift it for a moment.
+- **It borrows your map waypoint** while you aim or have an area up, then gives yours back. If it is slow to return, close the world map.
+- **Shamans may see extra nameplates** while ground circles are on. The addon uses them to follow your totems. Turn the circles off and your nameplate settings come back.
+- **Combat hides things.** The game shares less with addons in a fight, so names and warnings can go quiet.
+- **Nothing is sent from your PC.**
+- **Blizzard makes the rules.** AoE King only uses the game's public addon functions, and those can change.
 
----
+## Found a bug?
+
+1. Type `/aoe diag` before you reload and press **Ctrl+C**. The report has no names and no coordinates.
+2. [Open an issue](https://github.com/jadermc/AoEKing/issues), paste it and tell me what happened.
+3. Adding a screenshot? Crop out other players' names first.
+
+Ideas are welcome there too. Small ones count.
 
 ## License
 
-All rights reserved. AoE King is free to download and use from its official **Wago Addons**, **CurseForge**, and **GitHub Releases** pages, and through third-party addon managers authorized by those platforms. Copying, modifying, redistributing, re-uploading, or selling any part of it (code, textures, texts) requires the author's written permission. See [LICENSE.txt](LICENSE.txt).
+Created by **GiantCrab**. All rights reserved.
+
+AoE King is free to download and use from its official CurseForge, Wago Addons and GitHub Releases pages, and through addon managers authorized by those platforms. Copying, modifying, redistributing, re-uploading or selling any part of it (code, textures or texts) requires the author's written permission. See [LICENSE.txt](LICENSE.txt).
 
 World of Warcraft is a trademark of Blizzard Entertainment, Inc. AoE King is not affiliated with or endorsed by Blizzard Entertainment.
+
+## Buy the Shaman a coffee
+
+![A Shaman and a young traveler share a campfire and a mug of coffee](https://media.forgecdn.net/attachments/2474/696/coffee-small-gif.gif)
+
+Every feature is free for everyone, coffee or no coffee. If the circles saved you a wipe, you can [share a mug here](https://buymeacoffee.com/giantcrab).
+
+There is always a seat for you by this fire.

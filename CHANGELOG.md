@@ -4,20 +4,17 @@
 
 **Steadier circles while the camera moves**
 
-- Ground circles follow sudden camera moves more closely. The jumps after a quick nudge or a hard stop are smaller. A very fast turn can still shift them for a moment.
+- Ground circles follow sudden camera moves more closely. The jumps after a quick nudge or a hard stop are smaller.
+- A very fast turn can still shift them for a moment. They are estimates, made for the open world.
 
-**Experimental: your own circles in dungeons and raids**
+**A quieter map waypoint**
 
-- Your own areas can now be drawn in dungeons and raids, on level ground. They hide when the addon loses track of your position.
-- If the addon needs a reference, stand still and out of combat with the camera behind you, put the cursor between your feet and type `/aoe align`. If the guide opens, click between your feet inside the two lines. If a yellow bar appears, scroll until it touches your feet and click again to confirm. Repeat this after you rotate the camera.
-- If the circle of an active totem is missing, type `/aoe anchor`, choose the element and click the base of the totem when prompted. The radius and the timer stay the same.
-- Both actions can also be assigned under Key Bindings.
-- This part is new and has been checked mostly in simulation. Slopes, walls and data the game hides can put a circle in the wrong place. Battlegrounds, arenas and scenarios remain off. If something looks wrong, copy `/aoe diag` before you reload.
+- The addon lets go of its map waypoint when you change zones and asks the game to fade the waypoint diamond for a moment.
+- The fade never touches a waypoint you placed yourself.
 
-**Other changes**
+**Same commands for everyone**
 
-- The addon lets go of its map waypoint during zone changes and asks the game to fade the waypoint diamond for a moment. Your own waypoints are left alone.
-- Slash commands are the same English words in every language, also in the translated help.
+- Slash commands are the same English words in every language, also in the translated help. Type `/aoe` to see them.
 
 ## 1.1.1.0 - 2026-12-31
 
@@ -30,7 +27,7 @@
 
 **Where it works**
 
-Ground circles are available in the open world. They remain off in dungeons, raids, battlegrounds and arenas. The new outline changes how the edge is drawn. Spell radii and buff ranges are unchanged.
+Ground circles are made for the open world. The new outline changes how the edge is drawn. Spell radii and buff ranges are unchanged.
 
 ## 1.1.0.0 - 2026-12-30
 
@@ -66,7 +63,7 @@ First public version since 1.0.0. It holds the unpublished 1.1.0 and 1.1.1-beta1
 
 - **First stable 1.0.0 release for WoW Forever (`1.60.1`, Interface `16001`)!** Shaman ground circles, cleansing advisor, top-down radar, 6 languages, 3 themes, and the experimental purple campfire visual filter are ready. **More class updates are coming soon** in upcoming updates.
 - **Removed `(beta experimental)` labels** from the Shaman totem circles and cleansing totems warning titles across all 6 languages (`enUS`, `deDE`, `esES`/`esMX`, `frFR`, `ptBR`, `ruRU`).
-- **One-time instance chat notice:** entering a dungeon, raid, battleground, or arena now shows a short localized notice once in chat explaining that ground circles are hidden because Blizzard hides player positions in instances (resets when returning to the open world; never spams).
+- **One-time chat notice:** a short localized message now appears once when you enter a place where ground circles are not available. It never spams.
 - **Updated `/aoe` help & metadata:** added `/aoe diag` to the in-game `/aoe` help output in all 6 languages, updated fallback version in `Core.lua` to `1.0.0`, added `## X-License: All Rights Reserved` to `AoEKing.toc`, and updated `LICENSE.txt` and `README.txt`.
 - Includes all improvements through `0.5.0-beta20`: definitive non-Christmas campfire artwork and clean class icons (~0.75 MB lightweight package), dynamic Spell-ID ranges with `ptBR` fix, `Totemic Call` support, full-size `1048×736` window with saved position & scale, `/aoe diag` zero-PII diagnostic popup, and automatic recording disabled by default with 7-day expiry.
 
@@ -83,14 +80,14 @@ First public version since 1.0.0. It holds the unpublished 1.1.0 and 1.1.1-beta1
 ## 0.5.0-beta18 - 2026-12-25 (local field test, not uploaded)
 
 - Dynamic Spell-ID radii across all classes and future skills: AoE King now reads range directly from each spell's tooltip by Spell ID, automatically adapting to any Blizzard balance update. Fixes the inverted placeholders in Portuguese tooltips for Strength of Earth Totem and Grace of Air Totem (30 yd instead of 7–89 yd), and updates fallback values in `Data.lua` to Forever defaults (30 yd / 300 s, Searing Totem per-rank 30–55 s, Mana Tide Rank 4 `1325256`). Validated across 408 real tooltips in all 6 languages.
-- First-run disclaimer (`AoEKingNotice`) now explains that ground circles do not appear in dungeons, raids or battlegrounds (Blizzard hides unit positions there), and keeps showing on startup until the player checks "Don't show again".
+- First-run disclaimer (`AoEKingNotice`) now explains where ground circles can be drawn, and keeps showing on startup until the player checks "Don't show again".
 - Clearer first-step chat hint across all 6 languages naming the Shaman tab and the test-totem button.
 - Safe bug-report diagnostics (R9): added a **Copy diagnostic** button (always visible in Diagnostics, also `/aoe diag`) that generates a ready-to-copy report with addon version, client build, locale, class, settings, CVars and recent versioned errors/stacks, with zero player names, realms, GUIDs or coordinates. Errors forward once per unique error to `geterrorhandler()` (BugSack compatible), and stale error logs from older addon versions clear automatically on upgrade.
 - Privacy and recording cleanup: automatic 2-minute login recording is disabled by default and turned off for existing profiles (migration v12), old automatic recordings are deleted, saved recordings expire after 7 days, `/aoe record clear` wipes saved data, and non-totem player names/GUIDs are never recorded.
 - Accurate camera tracking for every map-pin mode: "If pin is free" and legacy "Always" now use `Camera.lua` instead of legacy `Track.lua` ("Always" removed from the UI and migrated to "Automatic").
 - Compact settings window (`860×620`) with window scale options (`75%`/`85%`/`100%`/`110%`), saved screen position across sessions, and developer tools hidden behind "Show developer tools".
 - Startup and runtime resilience: `Profile.Init` and every event registration are isolated (`ns.SafeRegisterEvent`), `ns.Safe` throttles error bursts (3 logs + `(throttled)` per 10 s), and `Ground.lua` pauses `OnUpdate` after 5 consecutive errors until `Apply()`.
-- Text fix: `DLLS 5` -> `DLSS 5` across all 6 languages.
+- Text fix on the Welcome page in all 6 languages.
 - Package checks (`tests/check_package.lua` and `tests/release_regressions.lua`) verify `SavedVariables`, `Interface`, `Bindings.xml`, all `Media/*.tga` and `Media/*.jpg` textures, and the diagnostic report.
 
 ## 0.5.0-beta17 - 2026-12-25 (local field test, not uploaded)
@@ -182,7 +179,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 - Add a small movable "AoE King" window that opens with the visual toggle. It shows the light, contrast, gamma, sharpening, shadows, glow, vignette and sky haze in real time, with the previous value in gray, and has the 2x, 5x and 8x buttons. Its position is saved. The X hides it until the next activation.
 - Draw new tab icons for Welcome and each class, with brighter colors and class themes.
 - Move the author credit from Welcome to the sidebar, under the language button, in small blue text.
-- Fix accented letters in the instance notice for German, Spanish, French, Portuguese and Russian.
+- Fix accented letters in the chat notice for German, Spanish, French, Portuguese and Russian.
 
 ## 0.5.0-beta5 - 2026-12-21 (local field test)
 
@@ -192,7 +189,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 
 ## 0.5.0-beta4 - 2026-12-21 (local field test)
 
-- Keep the visual preset active in dungeons. Ground circles still require open-world position data.
+- Keep the visual preset active in more places. Ground circles still require open-world position data.
 - Show a localized FPS warning under the active state and a small author credit on Welcome.
 
 ## 0.5.0-beta3 – 2026-12-21 (local field test)
@@ -204,13 +201,13 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
 ## 0.5.0-beta2 – 2026-12-21 (local field test)
 
 - Use the latest reliable navigation reading during turns, retain the calibrated distance and stop projecting stale poses when tracking is lost. Reduce waypoint movement after calibration and check for a player replacement even while parked.
-- Track the camera moving out from behind an obstacle. Suppress ground circles inside instances.
+- Track the camera moving out from behind an obstacle.
 - Add the first-run account notice, a larger Welcome panel with the supplied campfire art and a language picker below the themes. Move area appearance controls to Shaman.
-- Add motion, minimap, instance, first-run, localization and package checks. A new in-game recording is still needed.
+- Add motion, minimap, first-run, localization and package checks. A new in-game recording is still needed.
 
 ## 0.5.0-beta1 – 2026-12-21 (packaged locally)
 
-- The public package credits Muumuuhummuh Bonebreaker. Live validation is pending.
+- Live validation is pending.
 - English is the default for all clients. The flag menu switches between English, German, French, Russian, Brazilian Portuguese and Spanish without reloading. The choice is shared by the account.
 - Class names, totem labels and alerts follow the selected language. The tracker still uses the original spell names for matching.
 - Spell descriptions can use French or Russian distance units, including nonbreaking spaces.
@@ -237,9 +234,9 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   screen when Tremor (fear, charm, sleep), Poison Cleansing or Disease Cleansing Totem would help. It reads the
   debuffs on you and your party and your loss of control when the game allows it, and learns which enemies
   fear, poison or sicken you (by name, from the second time). Quiet when that totem is already down. Sound off
-  by default; "Move the warning" lets you drag it. In dungeons Forever hides the enemies' names from addons.
+  by default; "Move the warning" lets you drag it.
 ### Developer
-- `/aoe pin threat`: what the warning can read right now (debuffs, loss of control, nameplate names, instance).
+- `/aoe pin threat`: what the warning can read right now (debuffs, loss of control, nameplate names).
 
 ## 0.4.29 – 2026-12-14 (developer build)
 ### Settings window: one tab per class
@@ -550,7 +547,7 @@ Everything below is proven in the simulator only (383 tests), not yet in the gam
   `nameplateShowFriendlyPlayerTotems`, `nameplateShowFriends` and `nameplateShowAll`.
 - Minimap button (addon compartment, LibDBIcon if present, or its own button).
 - Center of each area: icon, time left and how many of the group are inside.
-- Other Shamans' totems (own color, not in raids) and enemy totems (red).
+- Other Shamans' totems (own color) and enemy totems (red).
 - Circle around you and manual marks. Per-character profiles with export/import.
 - Calibration wizard, key bindings, English slash commands, four interface languages.
 - CurseForge-only publishing; all rights reserved.
